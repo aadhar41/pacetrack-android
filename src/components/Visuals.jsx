@@ -1,0 +1,235 @@
+import React from 'react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  AreaChart,
+  Area,
+  CartesianGrid,
+} from 'recharts';
+
+export function WeeklyGoalRing({ currentKm, goalKm }) {
+  const safeGoal = goalKm > 0 ? goalKm : 20;
+  const pct = Math.min(100, Math.round((currentKm / safeGoal) * 100));
+  const radius = 34;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (pct / 100) * circumference;
+
+  return (
+    <div className="relative w-24 h-24 flex items-center justify-center shrink-0">
+      <svg className="w-24 h-24 -rotate-90" viewBox="0 0 84 84">
+        <circle
+          cx="42"
+          cy="42"
+          r={radius}
+          fill="transparent"
+          stroke="#27272a"
+          strokeWidth="7"
+        />
+        <circle
+          cx="42"
+          cy="42"
+          r={radius}
+          fill="transparent"
+          stroke="#10b981"
+          strokeWidth="7"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={strokeDashoffset}
+          className="transition-all duration-500"
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-base font-bold text-zinc-100">{pct}%</span>
+        <span className="text-[10px] text-zinc-400">Goal</span>
+      </div>
+    </div>
+  );
+}
+
+export function SevenDayBarChart({ data }) {
+  return (
+    <div className="h-44 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 8, right: 4, left: -24, bottom: 0 }}>
+          <XAxis
+            dataKey="day"
+            axisLine={false}
+            tickLine={false}
+            tick={{ fill: '#71717a', fontSize: 11 }}
+          />
+          <YAxis
+            axisLine={false}
+            tickLine={false}
+            tick={{ fill: '#71717a', fontSize: 10 }}
+          />
+          <Tooltip
+            cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+            contentStyle={{
+              backgroundColor: '#18181b',
+              borderColor: '#27272a',
+              borderRadius: '10px',
+              fontSize: '12px',
+              color: '#f4f4f5',
+            }}
+            formatter={(value, name) => [
+              name === 'distanceKm' ? `${value} km` : `${value} mins`,
+              name === 'distanceKm' ? 'Distance' : 'Duration',
+            ]}
+          />
+          <Bar dataKey="distanceKm" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={26} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function PerformanceAreaChart({ data }) {
+  if (!data || data.length < 2) {
+    return (
+      <div className="h-40 flex items-center justify-center text-xs text-zinc-500 bg-zinc-950/60 rounded-xl border border-zinc-800/70 px-4 text-center">
+        Log at least 2 distance workouts (Walking, Running, Hiking, or Swimming) to unlock the trend curve.
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-48 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 10, right: 8, left: -24, bottom: 0 }}>
+          <defs>
+            <linearGradient id="distGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#10b981" stopOpacity={0.45} />
+              <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
+          <XAxis
+            dataKey="date"
+            axisLine={false}
+            tickLine={false}
+            tick={{ fill: '#71717a', fontSize: 10 }}
+          />
+          <YAxis
+            axisLine={false}
+            tickLine={false}
+            tick={{ fill: '#71717a', fontSize: 10 }}
+          />
+          <Tooltip
+            contentStyle={{
+              backgroundColor: '#18181b',
+              borderColor: '#27272a',
+              borderRadius: '10px',
+              fontSize: '12px',
+              color: '#f4f4f5',
+            }}
+            formatter={(val) => [`${val} km`, 'Distance']}
+          />
+          <Area
+            type="monotone"
+            dataKey="distanceKm"
+            stroke="#10b981"
+            strokeWidth={2.5}
+            fillOpacity={1}
+            fill="url(#distGrad)"
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function ActivityShareBar({ breakdown }) {
+  const totalMins = breakdown.reduce((sum, item) => sum + item.durationMins, 0);
+  if (totalMins === 0) return null;
+
+  return (
+    <div className="space-y-2">
+      <div className="h-3 w-full rounded-full bg-zinc-800 overflow-hidden flex">
+        {breakdown
+          .filter((b) => b.durationMins > 0)
+          .map((b) => {
+            const widthPct = (b.durationMins / totalMins) * 100;
+            return (
+              <div
+                key={b.key}
+                style={{ width: `${widthPct}%`, backgroundColor: b.hex }}
+                title={`${b.name}: ${b.durationMins} mins`}
+              />
+            );
+          })}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-1">
+        {breakdown
+          .filter((b) => b.durationMins > 0)
+          .map((b) => (
+            <div key={b.key} className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ backgroundColor: b.hex }}
+              />
+              <span>{b.name}</span>
+            </div>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+export function GpsRoutePreview({ points }) {
+  if (!points || points.length < 2) {
+    return (
+      <div className="h-32 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-center text-xs text-zinc-500">
+        No GPS coordinates recorded for this session
+      </div>
+    );
+  }
+
+  const lats = points.map((p) => p.lat);
+  const lngs = points.map((p) => p.lng);
+  const minLat = Math.min(...lats);
+  const maxLat = Math.max(...lats);
+  const minLng = Math.min(...lngs);
+  const maxLng = Math.max(...lngs);
+
+  const latSpan = maxLat - minLat || 0.0001;
+  const lngSpan = maxLng - minLng || 0.0001;
+
+  const pad = 16;
+  const width = 280;
+  const height = 140;
+
+  const coords = points.map((p) => {
+    const x = pad + ((p.lng - minLng) / lngSpan) * (width - pad * 2);
+    const y = height - pad - ((p.lat - minLat) / latSpan) * (height - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+
+  const start = coords[0].split(',');
+  const end = coords[coords.length - 1].split(',');
+
+  return (
+    <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-2">
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-36">
+        <polyline
+          fill="none"
+          stroke="#10b981"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={coords.join(' ')}
+        />
+        <circle cx={start[0]} cy={start[1]} r="4.5" fill="#34d399" />
+        <circle cx={end[0]} cy={end[1]} r="4.5" fill="#f97316" />
+      </svg>
+      <div className="flex justify-between text-[10px] text-zinc-500 px-2 pb-1">
+        <span>● Start</span>
+        <span>{points.length} GPS points</span>
+        <span className="text-orange-400">● Finish</span>
+      </div>
+    </div>
+  );
+}
