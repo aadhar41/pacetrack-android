@@ -1,25 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Geolocation } from '@capacitor/geolocation';
 import {
   Home,
   Calendar,
   Plus,
   BarChart2,
   User,
-  Play,
-  Pause,
-  Square,
-  CheckCircle2,
   Trash2,
   Download,
+  Upload,
   MapPin,
   Clock,
   Footprints,
   Activity,
-  Flame,
   TrendingUp,
   Award,
-  X,
   ChevronRight,
   Mountain,
   Waves,
@@ -27,12 +21,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { db, ACTIVITY_TYPES } from './db/database';
-import {
-  calculateHaversineMeters,
-  computeDerivedMetrics,
-  formatDuration,
-  formatPace,
-} from './domain/metrics';
+import { formatDuration, formatPace } from './domain/metrics';
 import {
   buildLast7DaysSeries,
   buildDistanceTrendSeries,
@@ -43,8 +32,9 @@ import {
   SevenDayBarChart,
   PerformanceAreaChart,
   ActivityShareBar,
-  GpsRoutePreview,
 } from './components/Visuals';
+import RecordTab from './components/RecordTab';
+import ActivityDetailModal from './components/ActivityDetailModal';
 
 const ACTIVITY_ICONS = {
   walking: Footprints,
@@ -58,69 +48,38 @@ const ACTIVITY_ICONS = {
 export default function App() {
   const [activeTab, setActiveTab] = useState('home');
   const [activities, setActivities] = useState([]);
+  const [gearList, setGearList] = useState([]);
   const [filterType, setFilterType] = useState('all');
   const [weeklyGoalKm, setWeeklyGoalKm] = useState(() => {
     const saved = localStorage.getItem('pacetrack_weekly_goal_km');
     return saved ? Number(saved) : 25;
   });
 
-  // Detail Modal State
   const [selectedActivity, setSelectedActivity] = useState(null);
   const [selectedActivityPoints, setSelectedActivityPoints] = useState([]);
 
-  // Record Mode
   const [recordMode, setRecordMode] = useState('manual');
-  const [selectedType, setSelectedType] = useState('running');
+  const [selectedType, setSelectedType] = useState('walking');
+  const [selectedGearId, setSelectedGearId] = useState('');
 
-  // Live Tracker State
-  const [trackingStatus, setTrackingStatus] = useState('idle');
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [liveDistanceMeters, setLiveDistanceMeters] = useState(0);
-  const [gpsPoints, setGpsPoints] = useState([]);
-  const [gpsError, setGpsError] = useState('');
-  const watchIdRef = useRef(null);
-  const timerRef = useRef(null);
+  const [newGearName, setNewGearName] = useState('');
+  const [importStatus, setImportStatus] = useState('');
+  const fileInputRef = useRef(null);
 
-  // Manual Form State
-  const [manualDate, setManualDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [manualMinutes, setManualMinutes] = useState('');
-  const [manualDistanceKm, setManualDistanceKm] = useState('');
-  const [manualSteps, setManualSteps] = useState('');
-  const [manualElevation, setManualElevation] = useState('');
-  const [manualCalories, setManualCalories] = useState('');
-  const [notes, setNotes] = useState('');
-
-  // Activity-Specific Fields
-  const [physioFocus, setPhysioFocus] = useState('');
-  const [physioExercises, setPhysioExercises] = useState('');
-  const [swimPoolLength, setSwimPoolLength] = useState('25');
-  const [swimLaps, setSwimLaps] = useState('');
-  const [swimStroke, setSwimStroke] = useState('Freestyle');
-  const [stairFloors, setStairFloors] = useState('');
-  const [stairResistance, setStairResistance] = useState('');
-  const [hikeTrail, setHikeTrail] = useState('');
-  const [hikeDifficulty, setHikeDifficulty] = useState('Moderate');
-
-  const loadActivities = async () => {
-    const all = await db.activities.orderBy('activityDate').reverse().toArray();
-    setActivities(all);
+  const loadData = async () => {
+    const allActs = await db.activities.orderBy('activityDate').reverse().toArray();
+    setActivities(allActs);
+    const allGear = await db.gear.toArray();
+    setGearList(allGear);
+    setSelectedGearId((prev) => {
+      if (prev && allGear.some((g) => g.uuid === prev)) return prev;
+      return allGear.length > 0 ? allGear[0].uuid : '';
+    });
   };
 
   useEffect(() => {
-    loadActivities();
-    return () => stopNativeWatch();
+    loadData();
   }, []);
-
-  useEffect(() => {
-    if (trackingStatus === 'recording') {
-      timerRef.current = setInterval(() => {
-        setElapsedSeconds((prev) => prev + 1);
-      }, 1000);
-    } else {
-      clearInterval(timerRef.current);
-    }
-    return () => clearInterval(timerRef.current);
-  }, [trackingStatus]);
 
   const openActivityDetail = async (activity) => {
     setSelectedActivity(activity);
@@ -135,164 +94,6 @@ export default function App() {
     }
   };
 
-  const stopNativeWatch = async () => {
-    if (watchIdRef.current !== null) {
-      await Geolocation.clearWatch({ id: watchIdRef.current });
-      watchIdRef.current = null;
-    }
-  };
-
-  const startLiveTracking = async () => {
-    setGpsError('');
-    try {
-      const perm = await Geolocation.requestPermissions();
-      if (perm.location !== 'granted') {
-        setGpsError('Location permission denied. Use Add Manually or enable GPS in Settings.');
-        return;
-      }
-
-      setTrackingStatus('recording');
-      watchIdRef.current = await Geolocation.watchPosition(
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
-        (position, err) => {
-          if (err) {
-            setGpsError(err.message);
-            return;
-          }
-          if (!position) return;
-
-          const { latitude, longitude, altitude, accuracy } = position.coords;
-          if (accuracy > 35) return;
-
-          setGpsPoints((prev) => {
-            if (prev.length > 0) {
-              const last = prev[prev.length - 1];
-              const delta = calculateHaversineMeters(last.lat, last.lng, latitude, longitude);
-              if (delta >= 2) {
-                setLiveDistanceMeters((d) => d + delta);
-              }
-            }
-            return [
-              ...prev,
-              {
-                sequence: prev.length + 1,
-                lat: latitude,
-                lng: longitude,
-                altitude: altitude ?? null,
-                accuracy,
-                timestamp: position.timestamp,
-              },
-            ];
-          });
-        }
-      );
-    } catch (e) {
-      setGpsError('GPS unavailable on this device. Switch to Add Manually.');
-    }
-  };
-
-  const pauseLiveTracking = async () => {
-    setTrackingStatus('paused');
-    await stopNativeWatch();
-  };
-
-  const finishLiveTracking = async () => {
-    await stopNativeWatch();
-    const roundedMeters = Math.round(liveDistanceMeters);
-    const derived = computeDerivedMetrics(roundedMeters, elapsedSeconds);
-    const uuid = crypto.randomUUID();
-
-    await db.transaction('rw', db.activities, db.gpsPoints, async () => {
-      await db.activities.add({
-        uuid,
-        type: selectedType,
-        source: 'gps',
-        status: 'completed',
-        activityDate: new Date().toISOString().split('T')[0],
-        durationSeconds: elapsedSeconds,
-        distanceMeters: roundedMeters,
-        paceSecondsPerKm: derived.paceSecondsPerKm,
-        speedKmh: derived.speedKmh,
-        steps: null,
-        elevationGainMeters: null,
-        calories: null,
-        details: { gpsPointCount: gpsPoints.length },
-        notes: notes.trim() || null,
-        createdAt: Date.now(),
-      });
-
-      if (gpsPoints.length > 0) {
-        await db.gpsPoints.bulkAdd(gpsPoints.map((pt) => ({ ...pt, activityUuid: uuid })));
-      }
-    });
-
-    setTrackingStatus('idle');
-    setElapsedSeconds(0);
-    setLiveDistanceMeters(0);
-    setGpsPoints([]);
-    setNotes('');
-    await loadActivities();
-    setActiveTab('log');
-  };
-
-  const handleSaveManual = async (e) => {
-    e.preventDefault();
-    const durationSeconds = Math.round(Number(manualMinutes) * 60);
-    if (!durationSeconds || durationSeconds <= 0) return;
-
-    let distanceMeters = null;
-    if (selectedType === 'swimming' && swimLaps && swimPoolLength) {
-      distanceMeters = Number(swimLaps) * Number(swimPoolLength);
-    } else if (manualDistanceKm !== '') {
-      distanceMeters = Math.round(Number(manualDistanceKm) * 1000);
-    }
-
-    const derived = computeDerivedMetrics(distanceMeters, durationSeconds);
-
-    const details = {};
-    if (selectedType === 'physiotherapy') {
-      details.focus = physioFocus || null;
-      details.exercises = physioExercises || null;
-    } else if (selectedType === 'swimming') {
-      details.poolLengthMeters = Number(swimPoolLength) || null;
-      details.laps = Number(swimLaps) || null;
-      details.stroke = swimStroke;
-    } else if (selectedType === 'stair_stepper') {
-      details.floors = stairFloors ? Number(stairFloors) : null;
-      details.resistance = stairResistance ? Number(stairResistance) : null;
-    } else if (selectedType === 'hiking') {
-      details.trail = hikeTrail || null;
-      details.difficulty = hikeDifficulty;
-    }
-
-    await db.activities.add({
-      uuid: crypto.randomUUID(),
-      type: selectedType,
-      source: 'manual',
-      status: 'completed',
-      activityDate: manualDate,
-      durationSeconds,
-      distanceMeters,
-      paceSecondsPerKm: derived.paceSecondsPerKm,
-      speedKmh: derived.speedKmh,
-      steps: manualSteps !== '' ? parseInt(manualSteps, 10) : null,
-      elevationGainMeters: manualElevation !== '' ? Math.round(Number(manualElevation)) : null,
-      calories: manualCalories !== '' ? Math.round(Number(manualCalories)) : null,
-      details,
-      notes: notes.trim() || null,
-      createdAt: Date.now(),
-    });
-
-    setManualMinutes('');
-    setManualDistanceKm('');
-    setManualSteps('');
-    setManualElevation('');
-    setManualCalories('');
-    setNotes('');
-    await loadActivities();
-    setActiveTab('log');
-  };
-
   const deleteActivity = async (activity) => {
     await db.transaction('rw', db.activities, db.gpsPoints, async () => {
       await db.activities.delete(activity.id);
@@ -301,23 +102,130 @@ export default function App() {
     if (selectedActivity?.id === activity.id) {
       setSelectedActivity(null);
     }
-    await loadActivities();
+    await loadData();
+  };
+
+  const handleAddGear = async (e) => {
+    e.preventDefault();
+    if (!newGearName.trim()) return;
+    const uuid = crypto.randomUUID();
+    await db.gear.add({
+      uuid,
+      name: newGearName.trim(),
+      initialMeters: 0,
+      retired: false,
+    });
+    setNewGearName('');
+    setSelectedGearId(uuid);
+    await loadData();
+  };
+
+  const handleDeleteGear = async (gearItem) => {
+    await db.gear.delete(gearItem.id);
+    if (selectedGearId === gearItem.uuid) setSelectedGearId('');
+    await loadData();
   };
 
   const exportJsonBackup = async () => {
     const allActivities = await db.activities.toArray();
+    const allPoints = await db.gpsPoints.toArray();
+    const allGear = await db.gear.toArray();
+
     const payload = JSON.stringify(
-      { exportedAt: new Date().toISOString(), activities: allActivities },
+      {
+        app: 'PaceTrack',
+        schemaVersion: 2,
+        exportedAt: new Date().toISOString(),
+        activities: allActivities,
+        gpsPoints: allPoints,
+        gear: allGear,
+      },
       null,
       2
     );
+
+    const fileName = `pacetrack-backup-${new Date().toISOString().split('T')[0]}.json`;
     const blob = new Blob([payload], { type: 'application/json' });
+    const file = new File([blob], fileName, { type: 'application/json' });
+
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ title: 'PaceTrack Backup', files: [file] });
+        return;
+      } catch (_) {
+        // Fallback to download
+      }
+    }
+
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `pacetrack-backup-${new Date().toISOString().split('T')[0]}.json`;
+    a.download = fileName;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleImportJson = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportStatus('Reading backup...');
+
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const incomingActivities = Array.isArray(parsed) ? parsed : parsed.activities;
+
+      if (!Array.isArray(incomingActivities)) {
+        setImportStatus('Invalid backup file: activities array missing.');
+        return;
+      }
+
+      const existingUuids = new Set((await db.activities.toArray()).map((a) => a.uuid));
+      let addedCount = 0;
+
+      await db.transaction('rw', db.activities, db.gpsPoints, db.gear, async () => {
+        for (const item of incomingActivities) {
+          const itemUuid = item.uuid || crypto.randomUUID();
+          if (existingUuids.has(itemUuid)) continue;
+
+          const { id, ...cleanRecord } = item;
+          await db.activities.add({
+            ...cleanRecord,
+            uuid: itemUuid,
+            createdAt: cleanRecord.createdAt || Date.now(),
+          });
+          existingUuids.add(itemUuid);
+          addedCount++;
+        }
+
+        if (Array.isArray(parsed.gpsPoints)) {
+          const existingPtKeys = new Set(
+            (await db.gpsPoints.toArray()).map((p) => `${p.activityUuid}_${p.sequence}`)
+          );
+          const newPts = parsed.gpsPoints
+            .filter((p) => !existingPtKeys.has(`${p.activityUuid}_${p.sequence}`))
+            .map(({ id, ...cleanPt }) => cleanPt);
+          if (newPts.length > 0) await db.gpsPoints.bulkAdd(newPts);
+        }
+
+        if (Array.isArray(parsed.gear)) {
+          const existingGearUuids = new Set((await db.gear.toArray()).map((g) => g.uuid));
+          for (const g of parsed.gear) {
+            if (g.uuid && !existingGearUuids.has(g.uuid)) {
+              const { id, ...cleanGear } = g;
+              await db.gear.add(cleanGear);
+            }
+          }
+        }
+      });
+
+      await loadData();
+      setImportStatus(`Imported ${addedCount} new workout(s) successfully.`);
+    } catch (err) {
+      setImportStatus(`Import failed: ${err.message}`);
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const updateWeeklyGoal = (val) => {
@@ -326,7 +234,6 @@ export default function App() {
     localStorage.setItem('pacetrack_weekly_goal_km', String(num));
   };
 
-  // Analytics & Totals
   const last7Days = buildLast7DaysSeries(activities);
   const weeklyDistanceKm = Number(
     last7Days.reduce((sum, d) => sum + d.distanceKm, 0).toFixed(2)
@@ -354,36 +261,29 @@ export default function App() {
       {/* Top Bar */}
       <header className="px-4 py-3.5 border-b border-zinc-800/80 flex items-center justify-between sticky top-0 bg-zinc-950/90 backdrop-blur-md z-20">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
-            <Activity className="w-4 h-4 text-emerald-400" />
+          <div className="w-8 h-8 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center">
+            <Activity className="w-4 h-4 text-orange-400" />
           </div>
           <div>
             <h1 className="text-base font-bold tracking-tight leading-none">PaceTrack</h1>
-            <p className="text-[10px] text-zinc-500 mt-0.5">Offline Activity Engine</p>
+            <p className="text-[10px] text-zinc-500 mt-0.5">Offline Fitness Log</p>
           </div>
         </div>
-        <div className="text-right">
-          <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300">
-            {activities.length} Workouts
-          </span>
-        </div>
+        <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300">
+          {activities.length} Activities
+        </span>
       </header>
 
-      {/* Main Scroll Viewport */}
       <main className="flex-1 p-4 pb-28 overflow-y-auto space-y-5">
-        {/* TAB 1: HOME DASHBOARD */}
         {activeTab === 'home' && (
           <>
-            {/* Weekly Goal Hero Card */}
-            <div className="bg-gradient-to-br from-zinc-900 via-zinc-900 to-emerald-950/30 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between gap-4">
+            <div className="bg-gradient-to-br from-zinc-900 via-zinc-900 to-orange-950/25 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between gap-4">
               <div className="space-y-1.5">
-                <span className="text-[11px] uppercase tracking-wider font-semibold text-emerald-400">
+                <span className="text-[11px] uppercase tracking-wider font-semibold text-orange-400">
                   7-Day Distance Goal
                 </span>
                 <div className="flex items-baseline gap-1.5">
-                  <span className="text-2xl font-extrabold text-zinc-100">
-                    {weeklyDistanceKm}
-                  </span>
+                  <span className="text-2xl font-extrabold text-zinc-100">{weeklyDistanceKm}</span>
                   <span className="text-xs text-zinc-400">/ {weeklyGoalKm} km</span>
                 </div>
                 <p className="text-xs text-zinc-400">
@@ -394,7 +294,6 @@ export default function App() {
               <WeeklyGoalRing currentKm={weeklyDistanceKm} goalKm={weeklyGoalKm} />
             </div>
 
-            {/* 7-Day Activity Bar Chart */}
             <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-2">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
@@ -405,10 +304,9 @@ export default function App() {
               <SevenDayBarChart data={last7Days} />
             </div>
 
-            {/* Quick Start 6 Activities */}
             <div>
               <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2.5">
-                Start or Log Workout
+                Quick Log Activity
               </h2>
               <div className="grid grid-cols-2 gap-2.5">
                 {Object.entries(ACTIVITY_TYPES).map(([key, meta]) => {
@@ -418,7 +316,7 @@ export default function App() {
                       key={key}
                       onClick={() => {
                         setSelectedType(key);
-                        setRecordMode(meta.supportsGps ? 'live' : 'manual');
+                        setRecordMode('manual');
                         setActiveTab('record');
                       }}
                       className="flex items-center gap-3 p-3 rounded-xl bg-zinc-900 border border-zinc-800/90 hover:border-zinc-700 active:scale-[0.98] transition text-left"
@@ -438,7 +336,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Recent Workouts */}
             <div>
               <div className="flex items-center justify-between mb-2.5">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
@@ -446,7 +343,7 @@ export default function App() {
                 </h2>
                 <button
                   onClick={() => setActiveTab('log')}
-                  className="text-xs text-emerald-400 font-medium flex items-center gap-0.5"
+                  className="text-xs text-orange-400 font-medium flex items-center gap-0.5"
                 >
                   History <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -461,6 +358,7 @@ export default function App() {
                     <ActivityCard
                       key={act.id}
                       activity={act}
+                      gearList={gearList}
                       onOpen={() => openActivityDetail(act)}
                       onDelete={deleteActivity}
                     />
@@ -471,15 +369,14 @@ export default function App() {
           </>
         )}
 
-        {/* TAB 2: TRAINING LOG */}
         {activeTab === 'log' && (
           <div className="space-y-4">
-            <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
               <button
                 onClick={() => setFilterType('all')}
                 className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition ${
                   filterType === 'all'
-                    ? 'bg-emerald-500 text-zinc-950 font-semibold'
+                    ? 'bg-orange-500 text-zinc-950 font-semibold'
                     : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
                 }`}
               >
@@ -491,7 +388,7 @@ export default function App() {
                   onClick={() => setFilterType(key)}
                   className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition ${
                     filterType === key
-                      ? 'bg-emerald-500 text-zinc-950 font-semibold'
+                      ? 'bg-orange-500 text-zinc-950 font-semibold'
                       : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
                   }`}
                 >
@@ -510,6 +407,7 @@ export default function App() {
                   <ActivityCard
                     key={act.id}
                     activity={act}
+                    gearList={gearList}
                     onOpen={() => openActivityDetail(act)}
                     onDelete={deleteActivity}
                   />
@@ -519,365 +417,24 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3: RECORD (GPS + MANUAL) */}
         {activeTab === 'record' && (
-          <div className="space-y-4">
-            {/* Horizontal Activity Pill Selector */}
-            <div className="grid grid-cols-3 gap-2">
-              {Object.entries(ACTIVITY_TYPES).map(([key, meta]) => {
-                const Icon = ACTIVITY_ICONS[key] || Activity;
-                const active = selectedType === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedType(key);
-                      if (!meta.supportsGps) setRecordMode('manual');
-                    }}
-                    className={`p-2.5 rounded-xl border flex flex-col items-center gap-1.5 transition ${
-                      active
-                        ? 'bg-emerald-500/15 border-emerald-500 text-zinc-100'
-                        : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                    }`}
-                  >
-                    <Icon className={`w-4 h-4 ${active ? 'text-emerald-400' : meta.color}`} />
-                    <span className="text-[11px] font-medium truncate w-full text-center">
-                      {meta.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Mode Switcher */}
-            <div className="grid grid-cols-2 gap-1.5 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
-              <button
-                type="button"
-                disabled={!ACTIVITY_TYPES[selectedType].supportsGps}
-                onClick={() => setRecordMode('live')}
-                className={`py-2 rounded-lg text-xs font-semibold transition ${
-                  recordMode === 'live'
-                    ? 'bg-emerald-500 text-zinc-950'
-                    : 'text-zinc-400 disabled:opacity-35'
-                }`}
-              >
-                GPS Tracking
-              </button>
-              <button
-                type="button"
-                onClick={() => setRecordMode('manual')}
-                className={`py-2 rounded-lg text-xs font-semibold transition ${
-                  recordMode === 'manual' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400'
-                }`}
-              >
-                Add Manually
-              </button>
-            </div>
-
-            {recordMode === 'live' && ACTIVITY_TYPES[selectedType].supportsGps ? (
-              <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 text-center space-y-5">
-                {gpsError && (
-                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
-                    {gpsError}
-                  </div>
-                )}
-
-                <div>
-                  <span className="text-[10px] uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-semibold">
-                    {trackingStatus === 'recording' ? '● Recording Live' : 'Ready'}
-                  </span>
-                  <p className="text-5xl font-mono font-bold text-zinc-100 mt-3 tracking-tight">
-                    {formatDuration(elapsedSeconds)}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 pt-3 border-t border-zinc-800">
-                  <div className="bg-zinc-950/70 rounded-xl p-3">
-                    <p className="text-[11px] text-zinc-400">Distance</p>
-                    <p className="text-xl font-bold text-emerald-400 mt-0.5">
-                      {(liveDistanceMeters / 1000).toFixed(2)} km
-                    </p>
-                  </div>
-                  <div className="bg-zinc-950/70 rounded-xl p-3">
-                    <p className="text-[11px] text-zinc-400">Avg Pace</p>
-                    <p className="text-xl font-bold text-zinc-100 mt-0.5">
-                      {formatPace(
-                        computeDerivedMetrics(liveDistanceMeters, elapsedSeconds).paceSecondsPerKm
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                <GpsRoutePreview points={gpsPoints} />
-
-                <div className="flex justify-center gap-3 pt-1">
-                  {trackingStatus === 'idle' && (
-                    <button
-                      onClick={startLiveTracking}
-                      className="w-full py-3.5 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
-                    >
-                      <Play className="w-4 h-4 fill-current" /> Start GPS Workout
-                    </button>
-                  )}
-
-                  {trackingStatus === 'recording' && (
-                    <button
-                      onClick={pauseLiveTracking}
-                      className="w-full py-3.5 rounded-xl bg-amber-500 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2"
-                    >
-                      <Pause className="w-4 h-4 fill-current" /> Pause
-                    </button>
-                  )}
-
-                  {trackingStatus === 'paused' && (
-                    <>
-                      <button
-                        onClick={startLiveTracking}
-                        className="flex-1 py-3.5 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2"
-                      >
-                        <Play className="w-4 h-4 fill-current" /> Resume
-                      </button>
-                      <button
-                        onClick={finishLiveTracking}
-                        className="flex-1 py-3.5 rounded-xl bg-blue-500 text-white font-bold text-sm flex items-center justify-center gap-2"
-                      >
-                        <Square className="w-4 h-4 fill-current" /> Save
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <form
-                onSubmit={handleSaveManual}
-                className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3.5"
-              >
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs text-zinc-400 block mb-1">Date *</label>
-                    <input
-                      type="date"
-                      required
-                      value={manualDate}
-                      onChange={(e) => setManualDate(e.target.value)}
-                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs text-zinc-400 block mb-1">Duration (mins) *</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="1"
-                      max="1440"
-                      required
-                      placeholder="45"
-                      value={manualMinutes}
-                      onChange={(e) => setManualMinutes(e.target.value)}
-                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </div>
-                </div>
-
-                {['walking', 'running', 'hiking'].includes(selectedType) && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Distance (km) *</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        required
-                        placeholder="5.00"
-                        value={manualDistanceKm}
-                        onChange={(e) => setManualDistanceKm(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Elevation Gain (m)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        placeholder="Optional"
-                        value={manualElevation}
-                        onChange={(e) => setManualElevation(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {selectedType === 'hiking' && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Trail Name</label>
-                      <input
-                        type="text"
-                        placeholder="Nahargarh Fort"
-                        value={hikeTrail}
-                        onChange={(e) => setHikeTrail(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Difficulty</label>
-                      <select
-                        value={hikeDifficulty}
-                        onChange={(e) => setHikeDifficulty(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                      >
-                        <option>Easy</option>
-                        <option>Moderate</option>
-                        <option>Hard</option>
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                {selectedType === 'swimming' && (
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Pool (m)</label>
-                      <input
-                        type="number"
-                        value={swimPoolLength}
-                        onChange={(e) => setSwimPoolLength(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2.5 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Laps *</label>
-                      <input
-                        type="number"
-                        required
-                        min="1"
-                        placeholder="20"
-                        value={swimLaps}
-                        onChange={(e) => setSwimLaps(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-2.5 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Stroke</label>
-                      <select
-                        value={swimStroke}
-                        onChange={(e) => setSwimStroke(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-2 py-2.5 text-sm"
-                      >
-                        <option>Freestyle</option>
-                        <option>Breaststroke</option>
-                        <option>Backstroke</option>
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                {selectedType === 'physiotherapy' && (
-                  <div className="space-y-3">
-                    <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Session Focus</label>
-                      <input
-                        type="text"
-                        placeholder="Knee mobility / Lower back"
-                        value={physioFocus}
-                        onChange={(e) => setPhysioFocus(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Exercises & Sets/Reps</label>
-                      <input
-                        type="text"
-                        placeholder="3x12 Quad sets, 3x30s Plank"
-                        value={physioExercises}
-                        onChange={(e) => setPhysioExercises(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {selectedType === 'stair_stepper' && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Floors Climbed</label>
-                      <input
-                        type="number"
-                        min="1"
-                        placeholder="45"
-                        value={stairFloors}
-                        onChange={(e) => setStairFloors(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-zinc-400 block mb-1">Resistance Level</label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="20"
-                        placeholder="8"
-                        value={stairResistance}
-                        onChange={(e) => setStairResistance(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs text-zinc-400 block mb-1">Steps (Optional)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="NULL if unknown"
-                      value={manualSteps}
-                      onChange={(e) => setManualSteps(e.target.value)}
-                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs text-zinc-400 block mb-1">Calories (Optional)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="NULL if unknown"
-                      value={manualCalories}
-                      onChange={(e) => setManualCalories(e.target.value)}
-                      className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs text-zinc-400 block mb-1">Notes</label>
-                  <textarea
-                    rows="2"
-                    placeholder="Session notes..."
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-3.5 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/15"
-                >
-                  <CheckCircle2 className="w-4 h-4" /> Save Workout Offline
-                </button>
-              </form>
-            )}
-          </div>
+          <RecordTab
+            selectedType={selectedType}
+            setSelectedType={setSelectedType}
+            recordMode={recordMode}
+            setRecordMode={setRecordMode}
+            gearList={gearList}
+            selectedGearId={selectedGearId}
+            setSelectedGearId={setSelectedGearId}
+            onSaved={async () => {
+              await loadData();
+              setActiveTab('log');
+            }}
+          />
         )}
 
-        {/* TAB 4: PROGRESS & ANALYTICS */}
         {activeTab === 'progress' && (
           <div className="space-y-4">
-            {/* Distance Trend Area Chart */}
             <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
@@ -888,7 +445,6 @@ export default function App() {
               <PerformanceAreaChart data={distanceTrend} />
             </div>
 
-            {/* Personal Records Highlight */}
             <div className="grid grid-cols-2 gap-2.5">
               <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-3.5 space-y-1">
                 <div className="flex items-center gap-1.5 text-amber-400 text-xs font-semibold">
@@ -921,7 +477,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Time Distribution Bar & Sport Cards */}
             <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 Time Split by Sport
@@ -950,14 +505,10 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 5: PROFILE & SETTINGS */}
         {activeTab === 'profile' && (
           <div className="space-y-4">
             <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
               <h2 className="font-bold text-sm">Weekly Distance Target</h2>
-              <p className="text-xs text-zinc-400">
-                Adjust your 7-day rolling distance ring target on the Home dashboard.
-              </p>
               <div className="flex items-center gap-3">
                 <input
                   type="number"
@@ -965,144 +516,110 @@ export default function App() {
                   max="500"
                   value={weeklyGoalKm}
                   onChange={(e) => updateWeeklyGoal(e.target.value)}
-                  className="w-28 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm font-bold text-emerald-400"
+                  className="w-28 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm font-bold text-orange-400"
                 />
                 <span className="text-xs text-zinc-400">kilometres / week</span>
               </div>
             </div>
 
             <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
-              <h2 className="font-bold text-sm">Data Sovereignty & Backup</h2>
+              <h2 className="font-bold text-sm">My Gear & Shoes</h2>
+              <form onSubmit={handleAddGear} className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="e.g., Reebok Coastland Echelon"
+                  value={newGearName}
+                  onChange={(e) => setNewGearName(e.target.value)}
+                  className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-orange-500 text-zinc-950 font-bold text-xs"
+                >
+                  Add
+                </button>
+              </form>
+              {gearList.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  {gearList.map((g) => {
+                    const gearMeters = activities
+                      .filter((a) => a.gearId === g.uuid)
+                      .reduce((sum, a) => sum + (a.distanceMeters || 0), 0);
+                    return (
+                      <div
+                        key={g.uuid}
+                        className="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+                      >
+                        <span className="font-medium text-zinc-200">👟 {g.name}</span>
+                        <div className="flex items-center gap-2.5">
+                          <span className="font-mono text-emerald-400 font-bold">
+                            {(gearMeters / 1000).toFixed(2)} km
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteGear(g)}
+                            className="text-zinc-600 hover:text-red-400"
+                            aria-label="Remove gear"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+              <h2 className="font-bold text-sm">Data Backup, Import & Export</h2>
               <p className="text-xs text-zinc-400">
-                All activity metrics, GPS tracks, and provenance flags remain stored offline on your device.
+                Export all workouts, GPS coordinates, and gear to JSON, or restore a backup file without duplicating existing activities.
               </p>
-              <button
-                onClick={exportJsonBackup}
-                className="w-full py-3 px-4 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-emerald-500/50 flex items-center justify-between text-xs font-semibold"
-              >
-                <span>Export Full JSON Backup</span>
-                <Download className="w-4 h-4 text-emerald-400" />
-              </button>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={exportJsonBackup}
+                  className="py-3 px-3 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-emerald-500/50 flex items-center justify-center gap-2 text-xs font-semibold text-emerald-400"
+                >
+                  <Download className="w-4 h-4" /> Export JSON
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="py-3 px-3 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-orange-500/50 flex items-center justify-center gap-2 text-xs font-semibold text-orange-400"
+                >
+                  <Upload className="w-4 h-4" /> Import JSON
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  onChange={handleImportJson}
+                  className="hidden"
+                />
+              </div>
+
+              {importStatus && (
+                <p className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2">
+                  {importStatus}
+                </p>
+              )}
             </div>
           </div>
         )}
       </main>
 
-      {/* WORKOUT DETAIL MODAL */}
-      {selectedActivity && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-3">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-md p-5 space-y-4 max-h-[85vh] overflow-y-auto">
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`text-base font-bold ${
-                      ACTIVITY_TYPES[selectedActivity.type]?.color || 'text-emerald-400'
-                    }`}
-                  >
-                    {ACTIVITY_TYPES[selectedActivity.type]?.label || selectedActivity.type}
-                  </span>
-                  <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300">
-                    {selectedActivity.source}
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-400 mt-0.5">{selectedActivity.activityDate}</p>
-              </div>
-              <button
-                onClick={() => setSelectedActivity(null)}
-                className="p-1.5 rounded-full bg-zinc-800 text-zinc-400"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <ActivityDetailModal
+        activity={selectedActivity}
+        gpsPoints={selectedActivityPoints}
+        onClose={() => setSelectedActivity(null)}
+        onDelete={deleteActivity}
+      />
 
-            {selectedActivity.source === 'gps' && (
-              <GpsRoutePreview points={selectedActivityPoints} />
-            )}
-
-            <div className="grid grid-cols-3 gap-2">
-              <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-2.5">
-                <p className="text-[10px] text-zinc-500">Duration</p>
-                <p className="text-sm font-bold text-zinc-100 mt-0.5">
-                  {formatDuration(selectedActivity.durationSeconds)}
-                </p>
-              </div>
-              <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-2.5">
-                <p className="text-[10px] text-zinc-500">Distance</p>
-                <p className="text-sm font-bold text-emerald-400 mt-0.5">
-                  {selectedActivity.distanceMeters !== null
-                    ? `${(selectedActivity.distanceMeters / 1000).toFixed(2)} km`
-                    : '--'}
-                </p>
-              </div>
-              <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-2.5">
-                <p className="text-[10px] text-zinc-500">Avg Pace</p>
-                <p className="text-sm font-bold text-zinc-100 mt-0.5">
-                  {selectedActivity.paceSecondsPerKm
-                    ? formatPace(selectedActivity.paceSecondsPerKm)
-                    : '--'}
-                </p>
-              </div>
-            </div>
-
-            {/* Extra Metrics Row */}
-            <div className="grid grid-cols-3 gap-2">
-              <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-2.5">
-                <p className="text-[10px] text-zinc-500">Speed</p>
-                <p className="text-xs font-semibold text-zinc-200 mt-0.5">
-                  {selectedActivity.speedKmh ? `${selectedActivity.speedKmh} km/h` : 'NULL'}
-                </p>
-              </div>
-              <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-2.5">
-                <p className="text-[10px] text-zinc-500">Steps</p>
-                <p className="text-xs font-semibold text-zinc-200 mt-0.5">
-                  {selectedActivity.steps !== null ? selectedActivity.steps.toLocaleString() : 'NULL'}
-                </p>
-              </div>
-              <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-2.5">
-                <p className="text-[10px] text-zinc-500">Calories</p>
-                <p className="text-xs font-semibold text-zinc-200 mt-0.5">
-                  {selectedActivity.calories !== null ? `${selectedActivity.calories} kcal` : 'NULL'}
-                </p>
-              </div>
-            </div>
-
-            {/* Activity Specific Details */}
-            {selectedActivity.details && Object.keys(selectedActivity.details).length > 0 && (
-              <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-1 text-xs">
-                <p className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-                  Session Details
-                </p>
-                {Object.entries(selectedActivity.details).map(([k, v]) =>
-                  v !== null ? (
-                    <div key={k} className="flex justify-between text-zinc-300">
-                      <span className="capitalize text-zinc-500">
-                        {k.replace(/([A-Z])/g, ' $1')}:
-                      </span>
-                      <span className="font-medium">{String(v)}</span>
-                    </div>
-                  ) : null
-                )}
-              </div>
-            )}
-
-            {selectedActivity.notes && (
-              <p className="text-xs text-zinc-300 bg-zinc-950 border border-zinc-800 rounded-xl p-3 italic">
-                "{selectedActivity.notes}"
-              </p>
-            )}
-
-            <button
-              onClick={() => deleteActivity(selectedActivity)}
-              className="w-full py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-semibold flex items-center justify-center gap-1.5"
-            >
-              <Trash2 className="w-3.5 h-3.5" /> Delete Workout
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Bottom 5-Tab Bar with Raised Center Record FAB */}
+      {/* Bottom 5-Tab Bar */}
       <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800/90 grid grid-cols-5 items-center py-1.5 pb-[calc(0.4rem+env(safe-area-inset-bottom))] z-30">
         {[
           { id: 'home', label: 'Home', icon: Home },
@@ -1122,10 +639,10 @@ export default function App() {
                 className="flex flex-col items-center justify-center -mt-5"
                 aria-label="Record workout"
               >
-                <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-lg shadow-emerald-500/30 active:scale-95 transition">
+                <div className="w-12 h-12 rounded-2xl bg-orange-500 text-zinc-950 flex items-center justify-center shadow-lg shadow-orange-500/30 active:scale-95 transition">
                   <Icon className="w-6 h-6 stroke-[2.5]" />
                 </div>
-                <span className="text-[10px] font-semibold text-emerald-400 mt-1">Record</span>
+                <span className="text-[10px] font-semibold text-orange-400 mt-1">Record</span>
               </button>
             );
           }
@@ -1135,7 +652,7 @@ export default function App() {
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium transition ${
-                isActive ? 'text-emerald-400' : 'text-zinc-500'
+                isActive ? 'text-orange-400' : 'text-zinc-500'
               }`}
             >
               <Icon className="w-5 h-5" />
@@ -1148,9 +665,10 @@ export default function App() {
   );
 }
 
-function ActivityCard({ activity, onOpen, onDelete }) {
+function ActivityCard({ activity, gearList, onOpen, onDelete }) {
   const meta = ACTIVITY_TYPES[activity.type] || ACTIVITY_TYPES.walking;
   const Icon = ACTIVITY_ICONS[activity.type] || Activity;
+  const gearItem = gearList.find((g) => g.uuid === activity.gearId);
 
   return (
     <div
@@ -1163,13 +681,20 @@ function ActivityCard({ activity, onOpen, onDelete }) {
             <Icon className={`w-4 h-4 ${meta.color}`} />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-zinc-100">{meta.label}</span>
-              <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 font-semibold">
-                {activity.source}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-sm font-bold text-zinc-100">
+                {activity.title || meta.label}
               </span>
+              {activity.tag && (
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300 font-semibold">
+                  {activity.tag}
+                </span>
+              )}
             </div>
-            <p className="text-[11px] text-zinc-500">{activity.activityDate}</p>
+            <p className="text-[11px] text-zinc-500">
+              {meta.label} • {activity.activityDate}
+              {gearItem ? ` • 👟 ${gearItem.name}` : ''}
+            </p>
           </div>
         </div>
         <button

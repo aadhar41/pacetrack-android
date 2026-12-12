@@ -1,0 +1,846 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Geolocation } from '@capacitor/geolocation';
+import {
+  Play,
+  Pause,
+  Square,
+  CheckCircle2,
+  MapPin,
+  Clock,
+  Calendar,
+  ChevronDown,
+  ImagePlus,
+  Tag,
+  Gauge,
+  Lock,
+  Globe,
+  EyeOff,
+  RotateCcw,
+} from 'lucide-react';
+import { db, ACTIVITY_TYPES } from '../db/database';
+import {
+  calculateHaversineMeters,
+  computeDerivedMetrics,
+  formatDuration,
+  formatPace,
+} from '../domain/metrics';
+import { GpsRoutePreview } from './Visuals';
+import {
+  DurationPickerModal,
+  DistancePickerModal,
+  PacePickerModal,
+  TagPickerModal,
+  EffortPickerModal,
+} from './ActivityPickers';
+
+export default function RecordTab({
+  selectedType,
+  setSelectedType,
+  recordMode,
+  setRecordMode,
+  gearList,
+  selectedGearId,
+  setSelectedGearId,
+  onSaved,
+}) {
+  // Live Tracker State
+  const [trackingStatus, setTrackingStatus] = useState('idle');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [liveDistanceMeters, setLiveDistanceMeters] = useState(0);
+  const [gpsPoints, setGpsPoints] = useState([]);
+  const [gpsError, setGpsError] = useState('');
+  const watchIdRef = useRef(null);
+  const timerRef = useRef(null);
+
+  // Manual Activity Form State
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [photoDataUrl, setPhotoDataUrl] = useState(null);
+  const [manualDate, setManualDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [startTime, setStartTime] = useState(() => {
+    const now = new Date();
+    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  });
+  const [durationSeconds, setDurationSeconds] = useState(0);
+  const [distanceMeters, setDistanceMeters] = useState(0);
+  const [paceOverrideSec, setPaceOverrideSec] = useState(null);
+  const [activityTag, setActivityTag] = useState(null);
+  const [perceivedEffort, setPerceivedEffort] = useState(null);
+  const [privateNotes, setPrivateNotes] = useState('');
+  const [visibility, setVisibility] = useState('Everyone');
+  const [hiddenDetails, setHiddenDetails] = useState('None');
+  const [muteActivity, setMuteActivity] = useState(false);
+
+  // Optional & Sport-Specific Fields
+  const [manualSteps, setManualSteps] = useState('');
+  const [manualElevation, setManualElevation] = useState('');
+  const [manualCalories, setManualCalories] = useState('');
+  const [physioFocus, setPhysioFocus] = useState('');
+  const [physioExercises, setPhysioExercises] = useState('');
+  const [swimPoolLength, setSwimPoolLength] = useState('25');
+  const [swimLaps, setSwimLaps] = useState('');
+  const [swimStroke, setSwimStroke] = useState('Freestyle');
+  const [stairFloors, setStairFloors] = useState('');
+  const [stairResistance, setStairResistance] = useState('');
+  const [hikeTrail, setHikeTrail] = useState('');
+  const [hikeDifficulty, setHikeDifficulty] = useState('Moderate');
+
+  // Bottom Sheet Picker State
+  const [activePicker, setActivePicker] = useState(null);
+
+  useEffect(() => {
+    return () => stopNativeWatch();
+  }, []);
+
+  useEffect(() => {
+    if (trackingStatus === 'recording') {
+      timerRef.current = setInterval(() => {
+        setElapsedSeconds((prev) => prev + 1);
+      }, 1000);
+    } else {
+      clearInterval(timerRef.current);
+    }
+    return () => clearInterval(timerRef.current);
+  }, [trackingStatus]);
+
+  const stopNativeWatch = async () => {
+    if (watchIdRef.current !== null) {
+      await Geolocation.clearWatch({ id: watchIdRef.current });
+      watchIdRef.current = null;
+    }
+  };
+
+  const startLiveTracking = async () => {
+    setGpsError('');
+    try {
+      const perm = await Geolocation.requestPermissions();
+      if (perm.location !== 'granted') {
+        setGpsError('Location permission denied. Use Manual Activity or enable GPS in Settings.');
+        return;
+      }
+
+      setTrackingStatus('recording');
+      watchIdRef.current = await Geolocation.watchPosition(
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+        (position, err) => {
+          if (err) {
+            setGpsError(err.message);
+            return;
+          }
+          if (!position) return;
+
+          const { latitude, longitude, altitude, accuracy } = position.coords;
+          if (accuracy > 35) return;
+
+          setGpsPoints((prev) => {
+            if (prev.length > 0) {
+              const last = prev[prev.length - 1];
+              const delta = calculateHaversineMeters(last.lat, last.lng, latitude, longitude);
+              if (delta >= 2) {
+                setLiveDistanceMeters((d) => d + delta);
+              }
+            }
+            return [
+              ...prev,
+              {
+                sequence: prev.length + 1,
+                lat: latitude,
+                lng: longitude,
+                altitude: altitude ?? null,
+                accuracy,
+                timestamp: position.timestamp,
+              },
+            ];
+          });
+        }
+      );
+    } catch (e) {
+      setGpsError('GPS unavailable on this device. Switch to Manual Activity.');
+    }
+  };
+
+  const pauseLiveTracking = async () => {
+    setTrackingStatus('paused');
+    await stopNativeWatch();
+  };
+
+  const finishLiveTracking = async () => {
+    await stopNativeWatch();
+    const roundedMeters = Math.round(liveDistanceMeters);
+    const derived = computeDerivedMetrics(roundedMeters, elapsedSeconds);
+    const uuid = crypto.randomUUID();
+
+    await db.transaction('rw', db.activities, db.gpsPoints, async () => {
+      await db.activities.add({
+        uuid,
+        title: title.trim() || `${ACTIVITY_TYPES[selectedType]?.label} Session`,
+        description: description.trim() || null,
+        type: selectedType,
+        source: 'gps',
+        status: 'completed',
+        activityDate: new Date().toISOString().split('T')[0],
+        startTime,
+        durationSeconds: elapsedSeconds,
+        distanceMeters: roundedMeters,
+        paceSecondsPerKm: derived.paceSecondsPerKm,
+        speedKmh: derived.speedKmh,
+        steps: null,
+        elevationGainMeters: null,
+        calories: null,
+        tag: activityTag,
+        perceivedEffort,
+        gearId: selectedGearId || null,
+        visibility,
+        hiddenDetails,
+        muteActivity,
+        photoDataUrl,
+        details: { gpsPointCount: gpsPoints.length },
+        notes: privateNotes.trim() || null,
+        createdAt: Date.now(),
+      });
+
+      if (gpsPoints.length > 0) {
+        await db.gpsPoints.bulkAdd(gpsPoints.map((pt) => ({ ...pt, activityUuid: uuid })));
+      }
+    });
+
+    resetManualForm();
+    setTrackingStatus('idle');
+    setElapsedSeconds(0);
+    setLiveDistanceMeters(0);
+    setGpsPoints([]);
+    await onSaved();
+  };
+
+  const handlePhotoUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const maxW = 800;
+        const scale = Math.min(1, maxW / img.width);
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setPhotoDataUrl(canvas.toDataURL('image/jpeg', 0.75));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const resetManualForm = () => {
+    setTitle('');
+    setDescription('');
+    setPhotoDataUrl(null);
+    setDurationSeconds(0);
+    setDistanceMeters(0);
+    setPaceOverrideSec(null);
+    setActivityTag(null);
+    setPerceivedEffort(null);
+    setPrivateNotes('');
+    setManualSteps('');
+    setManualElevation('');
+    setManualCalories('');
+    setPhysioFocus('');
+    setPhysioExercises('');
+    setSwimLaps('');
+    setStairFloors('');
+    setStairResistance('');
+    setHikeTrail('');
+    setMuteActivity(false);
+  };
+
+  const handleSaveManual = async (e) => {
+    e.preventDefault();
+    if (durationSeconds <= 0) return;
+
+    let finalDistanceMeters = distanceMeters > 0 ? distanceMeters : null;
+    if (selectedType === 'swimming' && swimLaps && swimPoolLength) {
+      finalDistanceMeters = Math.round(Number(swimLaps) * Number(swimPoolLength));
+    }
+
+    const derived = computeDerivedMetrics(finalDistanceMeters, durationSeconds);
+    const finalPace = paceOverrideSec !== null ? paceOverrideSec : derived.paceSecondsPerKm;
+
+    const details = {};
+    if (selectedType === 'physiotherapy') {
+      if (physioFocus) details.focus = physioFocus;
+      if (physioExercises) details.exercises = physioExercises;
+    } else if (selectedType === 'swimming') {
+      if (swimPoolLength) details.poolLengthMeters = Number(swimPoolLength);
+      if (swimLaps) details.laps = Number(swimLaps);
+      details.stroke = swimStroke;
+    } else if (selectedType === 'stair_stepper') {
+      if (stairFloors) details.floors = Number(stairFloors);
+      if (stairResistance) details.resistance = Number(stairResistance);
+    } else if (selectedType === 'hiking') {
+      if (hikeTrail) details.trail = hikeTrail;
+      details.difficulty = hikeDifficulty;
+    }
+
+    await db.activities.add({
+      uuid: crypto.randomUUID(),
+      title: title.trim() || `${ACTIVITY_TYPES[selectedType]?.label} Workout`,
+      description: description.trim() || null,
+      type: selectedType,
+      source: 'manual',
+      status: 'completed',
+      activityDate: manualDate,
+      startTime,
+      durationSeconds,
+      distanceMeters: finalDistanceMeters,
+      paceSecondsPerKm: finalPace,
+      speedKmh: derived.speedKmh,
+      steps: manualSteps !== '' ? parseInt(manualSteps, 10) : null,
+      elevationGainMeters: manualElevation !== '' ? Math.round(Number(manualElevation)) : null,
+      calories: manualCalories !== '' ? Math.round(Number(manualCalories)) : null,
+      tag: activityTag,
+      perceivedEffort,
+      gearId: selectedGearId || null,
+      visibility,
+      hiddenDetails,
+      muteActivity,
+      photoDataUrl,
+      details,
+      notes: privateNotes.trim() || null,
+      createdAt: Date.now(),
+    });
+
+    resetManualForm();
+    await onSaved();
+  };
+
+  const calculatedPaceSec =
+    paceOverrideSec !== null
+      ? paceOverrideSec
+      : computeDerivedMetrics(distanceMeters, durationSeconds).paceSecondsPerKm;
+
+  const canSaveManual =
+    durationSeconds > 0 && (selectedType !== 'swimming' || Number(swimLaps) > 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-1.5 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
+        <button
+          type="button"
+          onClick={() => setRecordMode('manual')}
+          className={`py-2 rounded-lg text-xs font-semibold transition ${
+            recordMode === 'manual' ? 'bg-orange-500 text-zinc-950' : 'text-zinc-400'
+          }`}
+        >
+          Manual Activity
+        </button>
+        <button
+          type="button"
+          disabled={!ACTIVITY_TYPES[selectedType].supportsGps}
+          onClick={() => setRecordMode('live')}
+          className={`py-2 rounded-lg text-xs font-semibold transition ${
+            recordMode === 'live'
+              ? 'bg-orange-500 text-zinc-950'
+              : 'text-zinc-400 disabled:opacity-35'
+          }`}
+        >
+          GPS Recorder
+        </button>
+      </div>
+
+      {recordMode === 'live' && ACTIVITY_TYPES[selectedType].supportsGps ? (
+        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 text-center space-y-5">
+          {gpsError && (
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+              {gpsError}
+            </div>
+          )}
+
+          <div>
+            <span className="text-[10px] uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-semibold">
+              {trackingStatus === 'recording' ? '● Recording Live' : 'Ready'}
+            </span>
+            <p className="text-5xl font-mono font-bold text-zinc-100 mt-3 tracking-tight">
+              {formatDuration(elapsedSeconds)}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 pt-3 border-t border-zinc-800">
+            <div className="bg-zinc-950/70 rounded-xl p-3">
+              <p className="text-[11px] text-zinc-400">Distance</p>
+              <p className="text-xl font-bold text-emerald-400 mt-0.5">
+                {(liveDistanceMeters / 1000).toFixed(2)} km
+              </p>
+            </div>
+            <div className="bg-zinc-950/70 rounded-xl p-3">
+              <p className="text-[11px] text-zinc-400">Avg Pace</p>
+              <p className="text-xl font-bold text-zinc-100 mt-0.5">
+                {formatPace(
+                  computeDerivedMetrics(liveDistanceMeters, elapsedSeconds).paceSecondsPerKm
+                )}
+              </p>
+            </div>
+          </div>
+
+          <GpsRoutePreview points={gpsPoints} />
+
+          <div className="flex justify-center gap-3 pt-1">
+            {trackingStatus === 'idle' && (
+              <button
+                type="button"
+                onClick={startLiveTracking}
+                className="w-full py-3.5 rounded-full bg-orange-500 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-orange-500/20"
+              >
+                <Play className="w-4 h-4 fill-current" /> Start GPS Workout
+              </button>
+            )}
+
+            {trackingStatus === 'recording' && (
+              <button
+                type="button"
+                onClick={pauseLiveTracking}
+                className="w-full py-3.5 rounded-full bg-amber-500 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2"
+              >
+                <Pause className="w-4 h-4 fill-current" /> Pause
+              </button>
+            )}
+
+            {trackingStatus === 'paused' && (
+              <>
+                <button
+                  type="button"
+                  onClick={startLiveTracking}
+                  className="flex-1 py-3.5 rounded-full bg-emerald-500 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2"
+                >
+                  <Play className="w-4 h-4 fill-current" /> Resume
+                </button>
+                <button
+                  type="button"
+                  onClick={finishLiveTracking}
+                  className="flex-1 py-3.5 rounded-full bg-blue-500 text-white font-bold text-sm flex items-center justify-center gap-2"
+                >
+                  <Square className="w-4 h-4 fill-current" /> Save
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={handleSaveManual} className="space-y-4">
+          <div className="space-y-2.5">
+            <input
+              type="text"
+              placeholder={`Title your ${ACTIVITY_TYPES[selectedType]?.label.toLowerCase()}`}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm text-zinc-100 placeholder:text-zinc-500"
+            />
+            <textarea
+              rows="2"
+              placeholder="How'd it go? Share more about your activity..."
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500"
+            />
+          </div>
+
+          <div className="relative">
+            <select
+              value={selectedType}
+              onChange={(e) => setSelectedType(e.target.value)}
+              className="w-full appearance-none bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm font-medium text-zinc-100"
+            >
+              {Object.entries(ACTIVITY_TYPES).map(([key, meta]) => (
+                <option key={key} value={key}>
+                  {meta.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3.5 top-3.5 pointer-events-none" />
+          </div>
+
+          <label className="block border-2 border-dashed border-orange-500/40 bg-zinc-900/50 hover:bg-zinc-900 rounded-2xl p-4 text-center cursor-pointer transition">
+            <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+            {photoDataUrl ? (
+              <div className="space-y-2">
+                <img
+                  src={photoDataUrl}
+                  alt="Workout preview"
+                  className="max-h-36 mx-auto rounded-xl object-cover"
+                />
+                <span className="text-xs text-orange-400 font-semibold block">
+                  Tap to replace photo
+                </span>
+              </div>
+            ) : (
+              <div className="py-3 flex flex-col items-center gap-1.5 text-orange-400">
+                <ImagePlus className="w-6 h-6" />
+                <span className="text-xs font-bold">Add Photos</span>
+              </div>
+            )}
+          </label>
+
+          {/* ACTIVITY STATS */}
+          <div className="space-y-2.5 pt-1">
+            <h2 className="text-base font-bold text-zinc-100">Activity Stats</h2>
+
+            <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5">
+              <div className="flex items-center gap-2.5 text-sm text-zinc-200">
+                <Calendar className="w-4 h-4 text-zinc-400" />
+                <span>Date</span>
+              </div>
+              <input
+                type="date"
+                value={manualDate}
+                onChange={(e) => setManualDate(e.target.value)}
+                className="bg-transparent text-sm font-medium text-zinc-100 text-right focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5">
+              <div className="flex items-center gap-2.5 text-sm text-zinc-200">
+                <Clock className="w-4 h-4 text-zinc-400" />
+                <span>Start Time</span>
+              </div>
+              <input
+                type="time"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                className="bg-transparent text-sm font-medium text-zinc-100 text-right focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActivePicker('duration')}
+              className="w-full flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm"
+            >
+              <div className="flex items-center gap-2.5 text-zinc-200">
+                <Clock className="w-4 h-4 text-zinc-400" />
+                <span>
+                  {durationSeconds > 0 ? formatDuration(durationSeconds) : '0h 00m 00s *'}
+                </span>
+              </div>
+              <ChevronDown className="w-4 h-4 text-zinc-400" />
+            </button>
+
+            {['walking', 'running', 'hiking'].includes(selectedType) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setActivePicker('distance')}
+                  className="w-full flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm"
+                >
+                  <div className="flex items-center gap-2.5 text-zinc-200">
+                    <MapPin className="w-4 h-4 text-zinc-400" />
+                    <span>{(distanceMeters / 1000).toFixed(2)} km</span>
+                  </div>
+                  <ChevronDown className="w-4 h-4 text-zinc-400" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActivePicker('pace')}
+                  className="w-full flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm"
+                >
+                  <div className="flex items-center gap-2.5 text-zinc-200">
+                    <Gauge className="w-4 h-4 text-zinc-400" />
+                    <span>{calculatedPaceSec ? formatPace(calculatedPaceSec) : '-:-- /km'}</span>
+                  </div>
+                  <ChevronDown className="w-4 h-4 text-zinc-400" />
+                </button>
+              </>
+            )}
+
+            {selectedType === 'swimming' && (
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="number"
+                  placeholder="Pool (m)"
+                  value={swimPoolLength}
+                  onChange={(e) => setSwimPoolLength(e.target.value)}
+                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="Laps *"
+                  value={swimLaps}
+                  onChange={(e) => setSwimLaps(e.target.value)}
+                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+                />
+                <select
+                  value={swimStroke}
+                  onChange={(e) => setSwimStroke(e.target.value)}
+                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2.5 text-xs"
+                >
+                  <option>Freestyle</option>
+                  <option>Breaststroke</option>
+                  <option>Backstroke</option>
+                </select>
+              </div>
+            )}
+
+            {selectedType === 'physiotherapy' && (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  placeholder="Session Focus (e.g., Lower Back / Knee)"
+                  value={physioFocus}
+                  onChange={(e) => setPhysioFocus(e.target.value)}
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="Exercises & Sets/Reps (e.g., 3x12 Quad sets)"
+                  value={physioExercises}
+                  onChange={(e) => setPhysioExercises(e.target.value)}
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                />
+              </div>
+            )}
+
+            {selectedType === 'stair_stepper' && (
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  placeholder="Floors Climbed"
+                  value={stairFloors}
+                  onChange={(e) => setStairFloors(e.target.value)}
+                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                />
+                <input
+                  type="number"
+                  placeholder="Resistance (1-20)"
+                  value={stairResistance}
+                  onChange={(e) => setStairResistance(e.target.value)}
+                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                />
+              </div>
+            )}
+
+            {selectedType === 'hiking' && (
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Trail Name"
+                  value={hikeTrail}
+                  onChange={(e) => setHikeTrail(e.target.value)}
+                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                />
+                <select
+                  value={hikeDifficulty}
+                  onChange={(e) => setHikeDifficulty(e.target.value)}
+                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                >
+                  <option>Easy</option>
+                  <option>Moderate</option>
+                  <option>Hard</option>
+                </select>
+              </div>
+            )}
+          </div>
+
+          {/* DETAILS */}
+          <div className="space-y-2.5 pt-2">
+            <h2 className="text-base font-bold text-zinc-100">Details</h2>
+
+            <button
+              type="button"
+              onClick={() => setActivePicker('tag')}
+              className="w-full flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm"
+            >
+              <div className="flex items-center gap-2.5 text-zinc-200">
+                <Tag className="w-4 h-4 text-zinc-400" />
+                <span>{activityTag || 'Activity Tag'}</span>
+              </div>
+              <ChevronDown className="w-4 h-4 text-zinc-400" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActivePicker('effort')}
+              className="w-full flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm"
+            >
+              <div className="flex items-center gap-2.5 text-zinc-200">
+                <Gauge className="w-4 h-4 text-zinc-400" />
+                <span>
+                  {perceivedEffort
+                    ? `Perceived Effort: ${perceivedEffort}/10`
+                    : 'How hard was this workout?'}
+                </span>
+              </div>
+              <ChevronDown className="w-4 h-4 text-zinc-400" />
+            </button>
+
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 flex items-start gap-2.5">
+              <Lock className="w-4 h-4 text-zinc-400 mt-1 shrink-0" />
+              <textarea
+                rows="2"
+                placeholder="Jot down private notes here. Only you can see these."
+                value={privateNotes}
+                onChange={(e) => setPrivateNotes(e.target.value)}
+                className="w-full bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="relative">
+              <select
+                value={selectedGearId}
+                onChange={(e) => setSelectedGearId(e.target.value)}
+                className="w-full appearance-none bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm text-zinc-200"
+              >
+                <option value="">No gear / shoes selected</option>
+                {gearList.map((g) => (
+                  <option key={g.uuid} value={g.uuid}>
+                    👟 {g.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3.5 top-3.5 pointer-events-none" />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="number"
+                min="0"
+                placeholder="Steps"
+                value={manualSteps}
+                onChange={(e) => setManualSteps(e.target.value)}
+                className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+              />
+              <input
+                type="number"
+                min="0"
+                placeholder="Elev (m)"
+                value={manualElevation}
+                onChange={(e) => setManualElevation(e.target.value)}
+                className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+              />
+              <input
+                type="number"
+                min="0"
+                placeholder="Calories"
+                value={manualCalories}
+                onChange={(e) => setManualCalories(e.target.value)}
+                className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+              />
+            </div>
+          </div>
+
+          {/* VISIBILITY */}
+          <div className="space-y-2.5 pt-2">
+            <h2 className="text-base font-bold text-zinc-100">Visibility</h2>
+
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5">
+              <p className="text-[10px] text-zinc-500">Who can see</p>
+              <div className="flex items-center gap-2 text-sm text-zinc-100 mt-0.5">
+                <Globe className="w-4 h-4 text-zinc-400" />
+                <select
+                  value={visibility}
+                  onChange={(e) => setVisibility(e.target.value)}
+                  className="bg-transparent font-medium focus:outline-none w-full"
+                >
+                  <option className="bg-zinc-900" value="Everyone">Everyone</option>
+                  <option className="bg-zinc-900" value="Followers">Followers</option>
+                  <option className="bg-zinc-900" value="Only You">Only You</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5">
+              <p className="text-[10px] text-zinc-500">Hidden Details</p>
+              <div className="flex items-center gap-2 text-sm text-zinc-100 mt-0.5">
+                <EyeOff className="w-4 h-4 text-zinc-400" />
+                <select
+                  value={hiddenDetails}
+                  onChange={(e) => setHiddenDetails(e.target.value)}
+                  className="bg-transparent font-medium focus:outline-none w-full"
+                >
+                  <option className="bg-zinc-900" value="None">None</option>
+                  <option className="bg-zinc-900" value="Start & End Location">Start & End Location</option>
+                  <option className="bg-zinc-900" value="Pace & Heart Rate">Pace & Heart Rate</option>
+                </select>
+              </div>
+            </div>
+
+            <label className="flex items-start justify-between gap-3 pt-1 cursor-pointer">
+              <div>
+                <p className="text-sm font-bold text-zinc-100">Mute Activity</p>
+                <p className="text-xs text-zinc-400">
+                  Don't publish to Home or Club feeds. Still visible on your profile.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={muteActivity}
+                onChange={(e) => setMuteActivity(e.target.checked)}
+                className="w-5 h-5 mt-1 accent-orange-500 rounded"
+              />
+            </label>
+          </div>
+
+          <div className="space-y-2.5 pt-3">
+            <button
+              type="button"
+              onClick={resetManualForm}
+              className="w-full py-3 rounded-full border border-red-500/60 text-red-400 font-bold text-sm flex items-center justify-center gap-1.5"
+            >
+              <RotateCcw className="w-4 h-4" /> Discard activity
+            </button>
+
+            <button
+              type="submit"
+              disabled={!canSaveManual}
+              className={`w-full py-3.5 rounded-full font-bold text-sm flex items-center justify-center gap-2 transition ${
+                canSaveManual
+                  ? 'bg-orange-500 text-zinc-950 shadow-lg shadow-orange-500/20'
+                  : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4" /> Save Activity
+            </button>
+          </div>
+        </form>
+      )}
+
+      {activePicker === 'duration' && (
+        <DurationPickerModal
+          initialSeconds={durationSeconds}
+          onConfirm={setDurationSeconds}
+          onClose={() => setActivePicker(null)}
+        />
+      )}
+      {activePicker === 'distance' && (
+        <DistancePickerModal
+          initialMeters={distanceMeters}
+          onConfirm={setDistanceMeters}
+          onClose={() => setActivePicker(null)}
+        />
+      )}
+      {activePicker === 'pace' && (
+        <PacePickerModal
+          initialPaceSec={calculatedPaceSec}
+          onConfirm={setPaceOverrideSec}
+          onClear={() => setPaceOverrideSec(null)}
+          onClose={() => setActivePicker(null)}
+        />
+      )}
+      {activePicker === 'tag' && (
+        <TagPickerModal
+          selectedTag={activityTag}
+          onConfirm={setActivityTag}
+          onClose={() => setActivePicker(null)}
+        />
+      )}
+      {activePicker === 'effort' && (
+        <EffortPickerModal
+          initialEffort={perceivedEffort}
+          onConfirm={setPerceivedEffort}
+          onClose={() => setActivePicker(null)}
+        />
+      )}
+    </div>
+  );
+}
