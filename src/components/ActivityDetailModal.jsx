@@ -1,11 +1,15 @@
 import React from 'react';
-import { Trash2, X } from 'lucide-react';
+import { Trash2, X, Leaf } from 'lucide-react';
 import { ACTIVITY_TYPES } from '../db/database';
 import { formatDuration, formatPace } from '../domain/metrics';
 import { GpsRoutePreview } from './Visuals';
 
 export default function ActivityDetailModal({ activity, gpsPoints, onClose, onDelete }) {
   if (!activity) return null;
+
+  const distKm = activity.distanceMeters ? activity.distanceMeters / 1000 : 0;
+  const isCommute = activity.tag === 'Commute' && distKm > 0;
+  const carbonSavedKg = isCommute ? (distKm * 0.22).toFixed(2) : null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-3">
@@ -61,9 +65,7 @@ export default function ActivityDetailModal({ activity, gpsPoints, onClose, onDe
           <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-2.5">
             <p className="text-[10px] text-zinc-500">Distance</p>
             <p className="text-sm font-bold text-emerald-400 mt-0.5">
-              {activity.distanceMeters !== null
-                ? `${(activity.distanceMeters / 1000).toFixed(2)} km`
-                : '--'}
+              {activity.distanceMeters !== null ? `${distKm.toFixed(2)} km` : '--'}
             </p>
           </div>
           <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-2.5">
@@ -88,13 +90,39 @@ export default function ActivityDetailModal({ activity, gpsPoints, onClose, onDe
             </p>
           </div>
           <div className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-2.5">
-            <p className="text-[10px] text-zinc-500">Elev / Cal</p>
-            <p className="text-xs font-semibold text-zinc-200 mt-0.5">
-              {activity.elevationGainMeters !== null ? `${activity.elevationGainMeters}m` : '--'} /{' '}
-              {activity.calories !== null ? `${activity.calories} kcal` : '--'}
+            <p className="text-[10px] text-zinc-500">
+              {carbonSavedKg ? 'Carbon Saved' : 'Elev / Cal'}
             </p>
+            {carbonSavedKg ? (
+              <p className="text-xs font-bold text-emerald-400 mt-0.5 flex items-center gap-1">
+                <Leaf className="w-3 h-3" /> {carbonSavedKg} kg CO2
+              </p>
+            ) : (
+              <p className="text-xs font-semibold text-zinc-200 mt-0.5">
+                {activity.elevationGainMeters !== null ? `${activity.elevationGainMeters}m` : '--'}{' '}
+                / {activity.calories !== null ? `${activity.calories} kcal` : '--'}
+              </p>
+            )}
           </div>
         </div>
+
+        {Array.isArray(activity.targetMuscles) && activity.targetMuscles.length > 0 && (
+          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-1.5">
+            <p className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+              Muscles Worked
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {activity.targetMuscles.map((m) => (
+                <span
+                  key={m}
+                  className="text-[11px] px-2.5 py-0.5 rounded-full bg-orange-500/15 text-orange-300 font-medium"
+                >
+                  {m}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {activity.details && Object.keys(activity.details).length > 0 && (
           <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-1 text-xs">

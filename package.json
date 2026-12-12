@@ -20,6 +20,7 @@
     "recharts": "^3.11.3"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
     "@capacitor/cli": "^8.6.3",
     "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "^4.3.5",

@@ -16,6 +16,7 @@ import {
   Globe,
   EyeOff,
   RotateCcw,
+  Dumbbell,
 } from 'lucide-react';
 import { db, ACTIVITY_TYPES } from '../db/database';
 import {
@@ -32,6 +33,7 @@ import {
   TagPickerModal,
   EffortPickerModal,
 } from './ActivityPickers';
+import MusclePickerModal from './MusclePickerModal';
 
 export default function RecordTab({
   selectedType,
@@ -43,7 +45,6 @@ export default function RecordTab({
   setSelectedGearId,
   onSaved,
 }) {
-  // Live Tracker State
   const [trackingStatus, setTrackingStatus] = useState('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [liveDistanceMeters, setLiveDistanceMeters] = useState(0);
@@ -52,7 +53,6 @@ export default function RecordTab({
   const watchIdRef = useRef(null);
   const timerRef = useRef(null);
 
-  // Manual Activity Form State
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState(null);
@@ -66,12 +66,12 @@ export default function RecordTab({
   const [paceOverrideSec, setPaceOverrideSec] = useState(null);
   const [activityTag, setActivityTag] = useState(null);
   const [perceivedEffort, setPerceivedEffort] = useState(null);
+  const [targetMuscles, setTargetMuscles] = useState([]);
   const [privateNotes, setPrivateNotes] = useState('');
   const [visibility, setVisibility] = useState('Everyone');
   const [hiddenDetails, setHiddenDetails] = useState('None');
   const [muteActivity, setMuteActivity] = useState(false);
 
-  // Optional & Sport-Specific Fields
   const [manualSteps, setManualSteps] = useState('');
   const [manualElevation, setManualElevation] = useState('');
   const [manualCalories, setManualCalories] = useState('');
@@ -85,7 +85,6 @@ export default function RecordTab({
   const [hikeTrail, setHikeTrail] = useState('');
   const [hikeDifficulty, setHikeDifficulty] = useState('Moderate');
 
-  // Bottom Sheet Picker State
   const [activePicker, setActivePicker] = useState(null);
 
   useEffect(() => {
@@ -189,6 +188,7 @@ export default function RecordTab({
         calories: null,
         tag: activityTag,
         perceivedEffort,
+        targetMuscles,
         gearId: selectedGearId || null,
         visibility,
         hiddenDetails,
@@ -242,6 +242,7 @@ export default function RecordTab({
     setPaceOverrideSec(null);
     setActivityTag(null);
     setPerceivedEffort(null);
+    setTargetMuscles([]);
     setPrivateNotes('');
     setManualSteps('');
     setManualElevation('');
@@ -301,6 +302,7 @@ export default function RecordTab({
       calories: manualCalories !== '' ? Math.round(Number(manualCalories)) : null,
       tag: activityTag,
       perceivedEffort,
+      targetMuscles,
       gearId: selectedGearId || null,
       visibility,
       hiddenDetails,
@@ -323,14 +325,19 @@ export default function RecordTab({
   const canSaveManual =
     durationSeconds > 0 && (selectedType !== 'swimming' || Number(swimLaps) > 0);
 
+  const cardClass =
+    'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl';
+
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-1.5 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
+      <div className="grid grid-cols-2 gap-1.5 bg-zinc-200/70 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200 dark:border-zinc-800">
         <button
           type="button"
           onClick={() => setRecordMode('manual')}
           className={`py-2 rounded-lg text-xs font-semibold transition ${
-            recordMode === 'manual' ? 'bg-orange-500 text-zinc-950' : 'text-zinc-400'
+            recordMode === 'manual'
+              ? 'bg-orange-500 text-white dark:text-zinc-950'
+              : 'text-zinc-600 dark:text-zinc-400'
           }`}
         >
           Manual Activity
@@ -341,8 +348,8 @@ export default function RecordTab({
           onClick={() => setRecordMode('live')}
           className={`py-2 rounded-lg text-xs font-semibold transition ${
             recordMode === 'live'
-              ? 'bg-orange-500 text-zinc-950'
-              : 'text-zinc-400 disabled:opacity-35'
+              ? 'bg-orange-500 text-white dark:text-zinc-950'
+              : 'text-zinc-600 dark:text-zinc-400 disabled:opacity-35'
           }`}
         >
           GPS Recorder
@@ -350,32 +357,32 @@ export default function RecordTab({
       </div>
 
       {recordMode === 'live' && ACTIVITY_TYPES[selectedType].supportsGps ? (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 text-center space-y-5">
+        <div className={`${cardClass} rounded-2xl p-5 text-center space-y-5`}>
           {gpsError && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-500 dark:text-red-300">
               {gpsError}
             </div>
           )}
 
           <div>
-            <span className="text-[10px] uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-semibold">
+            <span className="text-[10px] uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold">
               {trackingStatus === 'recording' ? '● Recording Live' : 'Ready'}
             </span>
-            <p className="text-5xl font-mono font-bold text-zinc-100 mt-3 tracking-tight">
+            <p className="text-5xl font-mono font-bold mt-3 tracking-tight">
               {formatDuration(elapsedSeconds)}
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 pt-3 border-t border-zinc-800">
-            <div className="bg-zinc-950/70 rounded-xl p-3">
-              <p className="text-[11px] text-zinc-400">Distance</p>
-              <p className="text-xl font-bold text-emerald-400 mt-0.5">
+          <div className="grid grid-cols-2 gap-3 pt-3 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="bg-zinc-100 dark:bg-zinc-950/70 rounded-xl p-3">
+              <p className="text-[11px] text-zinc-500">Distance</p>
+              <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
                 {(liveDistanceMeters / 1000).toFixed(2)} km
               </p>
             </div>
-            <div className="bg-zinc-950/70 rounded-xl p-3">
-              <p className="text-[11px] text-zinc-400">Avg Pace</p>
-              <p className="text-xl font-bold text-zinc-100 mt-0.5">
+            <div className="bg-zinc-100 dark:bg-zinc-950/70 rounded-xl p-3">
+              <p className="text-[11px] text-zinc-500">Avg Pace</p>
+              <p className="text-xl font-bold mt-0.5">
                 {formatPace(
                   computeDerivedMetrics(liveDistanceMeters, elapsedSeconds).paceSecondsPerKm
                 )}
@@ -390,7 +397,7 @@ export default function RecordTab({
               <button
                 type="button"
                 onClick={startLiveTracking}
-                className="w-full py-3.5 rounded-full bg-orange-500 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-orange-500/20"
+                className="w-full py-3.5 rounded-full bg-orange-500 text-white dark:text-zinc-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-orange-500/20"
               >
                 <Play className="w-4 h-4 fill-current" /> Start GPS Workout
               </button>
@@ -434,14 +441,14 @@ export default function RecordTab({
               placeholder={`Title your ${ACTIVITY_TYPES[selectedType]?.label.toLowerCase()}`}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm text-zinc-100 placeholder:text-zinc-500"
+              className={`w-full ${cardClass} px-3.5 py-3 text-sm placeholder:text-zinc-400`}
             />
             <textarea
               rows="2"
               placeholder="How'd it go? Share more about your activity..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500"
+              className={`w-full ${cardClass} px-3.5 py-2.5 text-sm placeholder:text-zinc-400`}
             />
           </div>
 
@@ -449,7 +456,7 @@ export default function RecordTab({
             <select
               value={selectedType}
               onChange={(e) => setSelectedType(e.target.value)}
-              className="w-full appearance-none bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm font-medium text-zinc-100"
+              className={`w-full appearance-none ${cardClass} px-3.5 py-3 text-sm font-medium`}
             >
               {Object.entries(ACTIVITY_TYPES).map(([key, meta]) => (
                 <option key={key} value={key}>
@@ -460,33 +467,44 @@ export default function RecordTab({
             <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3.5 top-3.5 pointer-events-none" />
           </div>
 
-          <label className="block border-2 border-dashed border-orange-500/40 bg-zinc-900/50 hover:bg-zinc-900 rounded-2xl p-4 text-center cursor-pointer transition">
-            <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
-            {photoDataUrl ? (
-              <div className="space-y-2">
+          {/* Side-by-side Add Muscle Groups & Add Photos Cards */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setActivePicker('muscles')}
+              className="border border-orange-500/60 bg-white dark:bg-zinc-900/60 hover:bg-orange-500/5 rounded-2xl p-4 flex flex-col items-center justify-center gap-1.5 text-orange-500 transition min-h-[108px]"
+            >
+              <Dumbbell className="w-6 h-6" />
+              <span className="text-xs font-bold text-center">
+                {targetMuscles.length > 0
+                  ? `${targetMuscles.length} Muscle(s)`
+                  : 'Add muscle groups'}
+              </span>
+            </button>
+
+            <label className="border-2 border-dashed border-orange-500/40 bg-white dark:bg-zinc-900/60 hover:bg-orange-500/5 rounded-2xl p-4 flex flex-col items-center justify-center gap-1.5 text-orange-500 cursor-pointer transition min-h-[108px]">
+              <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+              {photoDataUrl ? (
                 <img
                   src={photoDataUrl}
-                  alt="Workout preview"
-                  className="max-h-36 mx-auto rounded-xl object-cover"
+                  alt="Preview"
+                  className="h-16 w-full object-cover rounded-xl"
                 />
-                <span className="text-xs text-orange-400 font-semibold block">
-                  Tap to replace photo
-                </span>
-              </div>
-            ) : (
-              <div className="py-3 flex flex-col items-center gap-1.5 text-orange-400">
-                <ImagePlus className="w-6 h-6" />
-                <span className="text-xs font-bold">Add Photos</span>
-              </div>
-            )}
-          </label>
+              ) : (
+                <>
+                  <ImagePlus className="w-6 h-6" />
+                  <span className="text-xs font-bold text-center">Add Photos</span>
+                </>
+              )}
+            </label>
+          </div>
 
           {/* ACTIVITY STATS */}
           <div className="space-y-2.5 pt-1">
-            <h2 className="text-base font-bold text-zinc-100">Activity Stats</h2>
+            <h2 className="text-base font-bold">Activity Stats</h2>
 
-            <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5">
-              <div className="flex items-center gap-2.5 text-sm text-zinc-200">
+            <div className={`flex items-center justify-between ${cardClass} px-3.5 py-2.5`}>
+              <div className="flex items-center gap-2.5 text-sm">
                 <Calendar className="w-4 h-4 text-zinc-400" />
                 <span>Date</span>
               </div>
@@ -494,12 +512,12 @@ export default function RecordTab({
                 type="date"
                 value={manualDate}
                 onChange={(e) => setManualDate(e.target.value)}
-                className="bg-transparent text-sm font-medium text-zinc-100 text-right focus:outline-none"
+                className="bg-transparent text-sm font-medium text-right focus:outline-none"
               />
             </div>
 
-            <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5">
-              <div className="flex items-center gap-2.5 text-sm text-zinc-200">
+            <div className={`flex items-center justify-between ${cardClass} px-3.5 py-2.5`}>
+              <div className="flex items-center gap-2.5 text-sm">
                 <Clock className="w-4 h-4 text-zinc-400" />
                 <span>Start Time</span>
               </div>
@@ -507,16 +525,16 @@ export default function RecordTab({
                 type="time"
                 value={startTime}
                 onChange={(e) => setStartTime(e.target.value)}
-                className="bg-transparent text-sm font-medium text-zinc-100 text-right focus:outline-none"
+                className="bg-transparent text-sm font-medium text-right focus:outline-none"
               />
             </div>
 
             <button
               type="button"
               onClick={() => setActivePicker('duration')}
-              className="w-full flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm"
+              className={`w-full flex items-center justify-between ${cardClass} px-3.5 py-3 text-sm`}
             >
-              <div className="flex items-center gap-2.5 text-zinc-200">
+              <div className="flex items-center gap-2.5">
                 <Clock className="w-4 h-4 text-zinc-400" />
                 <span>
                   {durationSeconds > 0 ? formatDuration(durationSeconds) : '0h 00m 00s *'}
@@ -530,9 +548,9 @@ export default function RecordTab({
                 <button
                   type="button"
                   onClick={() => setActivePicker('distance')}
-                  className="w-full flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm"
+                  className={`w-full flex items-center justify-between ${cardClass} px-3.5 py-3 text-sm`}
                 >
-                  <div className="flex items-center gap-2.5 text-zinc-200">
+                  <div className="flex items-center gap-2.5">
                     <MapPin className="w-4 h-4 text-zinc-400" />
                     <span>{(distanceMeters / 1000).toFixed(2)} km</span>
                   </div>
@@ -542,9 +560,9 @@ export default function RecordTab({
                 <button
                   type="button"
                   onClick={() => setActivePicker('pace')}
-                  className="w-full flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm"
+                  className={`w-full flex items-center justify-between ${cardClass} px-3.5 py-3 text-sm`}
                 >
-                  <div className="flex items-center gap-2.5 text-zinc-200">
+                  <div className="flex items-center gap-2.5">
                     <Gauge className="w-4 h-4 text-zinc-400" />
                     <span>{calculatedPaceSec ? formatPace(calculatedPaceSec) : '-:-- /km'}</span>
                   </div>
@@ -560,7 +578,7 @@ export default function RecordTab({
                   placeholder="Pool (m)"
                   value={swimPoolLength}
                   onChange={(e) => setSwimPoolLength(e.target.value)}
-                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+                  className={`${cardClass} px-3 py-2.5 text-xs`}
                 />
                 <input
                   type="number"
@@ -568,12 +586,12 @@ export default function RecordTab({
                   placeholder="Laps *"
                   value={swimLaps}
                   onChange={(e) => setSwimLaps(e.target.value)}
-                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+                  className={`${cardClass} px-3 py-2.5 text-xs`}
                 />
                 <select
                   value={swimStroke}
                   onChange={(e) => setSwimStroke(e.target.value)}
-                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-2.5 text-xs"
+                  className={`${cardClass} px-2.5 py-2.5 text-xs`}
                 >
                   <option>Freestyle</option>
                   <option>Breaststroke</option>
@@ -589,14 +607,14 @@ export default function RecordTab({
                   placeholder="Session Focus (e.g., Lower Back / Knee)"
                   value={physioFocus}
                   onChange={(e) => setPhysioFocus(e.target.value)}
-                  className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                  className={`w-full ${cardClass} px-3.5 py-2.5 text-xs`}
                 />
                 <input
                   type="text"
                   placeholder="Exercises & Sets/Reps (e.g., 3x12 Quad sets)"
                   value={physioExercises}
                   onChange={(e) => setPhysioExercises(e.target.value)}
-                  className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                  className={`w-full ${cardClass} px-3.5 py-2.5 text-xs`}
                 />
               </div>
             )}
@@ -608,14 +626,14 @@ export default function RecordTab({
                   placeholder="Floors Climbed"
                   value={stairFloors}
                   onChange={(e) => setStairFloors(e.target.value)}
-                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                  className={`${cardClass} px-3.5 py-2.5 text-xs`}
                 />
                 <input
                   type="number"
                   placeholder="Resistance (1-20)"
                   value={stairResistance}
                   onChange={(e) => setStairResistance(e.target.value)}
-                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                  className={`${cardClass} px-3.5 py-2.5 text-xs`}
                 />
               </div>
             )}
@@ -627,12 +645,12 @@ export default function RecordTab({
                   placeholder="Trail Name"
                   value={hikeTrail}
                   onChange={(e) => setHikeTrail(e.target.value)}
-                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                  className={`${cardClass} px-3.5 py-2.5 text-xs`}
                 />
                 <select
                   value={hikeDifficulty}
                   onChange={(e) => setHikeDifficulty(e.target.value)}
-                  className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs"
+                  className={`${cardClass} px-3.5 py-2.5 text-xs`}
                 >
                   <option>Easy</option>
                   <option>Moderate</option>
@@ -644,14 +662,14 @@ export default function RecordTab({
 
           {/* DETAILS */}
           <div className="space-y-2.5 pt-2">
-            <h2 className="text-base font-bold text-zinc-100">Details</h2>
+            <h2 className="text-base font-bold">Details</h2>
 
             <button
               type="button"
               onClick={() => setActivePicker('tag')}
-              className="w-full flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm"
+              className={`w-full flex items-center justify-between ${cardClass} px-3.5 py-3 text-sm`}
             >
-              <div className="flex items-center gap-2.5 text-zinc-200">
+              <div className="flex items-center gap-2.5">
                 <Tag className="w-4 h-4 text-zinc-400" />
                 <span>{activityTag || 'Activity Tag'}</span>
               </div>
@@ -661,9 +679,9 @@ export default function RecordTab({
             <button
               type="button"
               onClick={() => setActivePicker('effort')}
-              className="w-full flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm"
+              className={`w-full flex items-center justify-between ${cardClass} px-3.5 py-3 text-sm`}
             >
-              <div className="flex items-center gap-2.5 text-zinc-200">
+              <div className="flex items-center gap-2.5">
                 <Gauge className="w-4 h-4 text-zinc-400" />
                 <span>
                   {perceivedEffort
@@ -674,14 +692,14 @@ export default function RecordTab({
               <ChevronDown className="w-4 h-4 text-zinc-400" />
             </button>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 flex items-start gap-2.5">
+            <div className={`${cardClass} px-3.5 py-2.5 flex items-start gap-2.5`}>
               <Lock className="w-4 h-4 text-zinc-400 mt-1 shrink-0" />
               <textarea
                 rows="2"
                 placeholder="Jot down private notes here. Only you can see these."
                 value={privateNotes}
                 onChange={(e) => setPrivateNotes(e.target.value)}
-                className="w-full bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+                className="w-full bg-transparent text-xs placeholder:text-zinc-400 focus:outline-none"
               />
             </div>
 
@@ -689,7 +707,7 @@ export default function RecordTab({
               <select
                 value={selectedGearId}
                 onChange={(e) => setSelectedGearId(e.target.value)}
-                className="w-full appearance-none bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-3 text-sm text-zinc-200"
+                className={`w-full appearance-none ${cardClass} px-3.5 py-3 text-sm`}
               >
                 <option value="">No gear / shoes selected</option>
                 {gearList.map((g) => (
@@ -708,7 +726,7 @@ export default function RecordTab({
                 placeholder="Steps"
                 value={manualSteps}
                 onChange={(e) => setManualSteps(e.target.value)}
-                className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+                className={`${cardClass} px-3 py-2.5 text-xs`}
               />
               <input
                 type="number"
@@ -716,7 +734,7 @@ export default function RecordTab({
                 placeholder="Elev (m)"
                 value={manualElevation}
                 onChange={(e) => setManualElevation(e.target.value)}
-                className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+                className={`${cardClass} px-3 py-2.5 text-xs`}
               />
               <input
                 type="number"
@@ -724,51 +742,51 @@ export default function RecordTab({
                 placeholder="Calories"
                 value={manualCalories}
                 onChange={(e) => setManualCalories(e.target.value)}
-                className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+                className={`${cardClass} px-3 py-2.5 text-xs`}
               />
             </div>
           </div>
 
           {/* VISIBILITY */}
           <div className="space-y-2.5 pt-2">
-            <h2 className="text-base font-bold text-zinc-100">Visibility</h2>
+            <h2 className="text-base font-bold">Visibility</h2>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5">
+            <div className={`${cardClass} px-3.5 py-2.5`}>
               <p className="text-[10px] text-zinc-500">Who can see</p>
-              <div className="flex items-center gap-2 text-sm text-zinc-100 mt-0.5">
+              <div className="flex items-center gap-2 text-sm mt-0.5">
                 <Globe className="w-4 h-4 text-zinc-400" />
                 <select
                   value={visibility}
                   onChange={(e) => setVisibility(e.target.value)}
                   className="bg-transparent font-medium focus:outline-none w-full"
                 >
-                  <option className="bg-zinc-900" value="Everyone">Everyone</option>
-                  <option className="bg-zinc-900" value="Followers">Followers</option>
-                  <option className="bg-zinc-900" value="Only You">Only You</option>
+                  <option className="bg-white dark:bg-zinc-900" value="Everyone">Everyone</option>
+                  <option className="bg-white dark:bg-zinc-900" value="Followers">Followers</option>
+                  <option className="bg-white dark:bg-zinc-900" value="Only You">Only You</option>
                 </select>
               </div>
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5">
+            <div className={`${cardClass} px-3.5 py-2.5`}>
               <p className="text-[10px] text-zinc-500">Hidden Details</p>
-              <div className="flex items-center gap-2 text-sm text-zinc-100 mt-0.5">
+              <div className="flex items-center gap-2 text-sm mt-0.5">
                 <EyeOff className="w-4 h-4 text-zinc-400" />
                 <select
                   value={hiddenDetails}
                   onChange={(e) => setHiddenDetails(e.target.value)}
                   className="bg-transparent font-medium focus:outline-none w-full"
                 >
-                  <option className="bg-zinc-900" value="None">None</option>
-                  <option className="bg-zinc-900" value="Start & End Location">Start & End Location</option>
-                  <option className="bg-zinc-900" value="Pace & Heart Rate">Pace & Heart Rate</option>
+                  <option className="bg-white dark:bg-zinc-900" value="None">None</option>
+                  <option className="bg-white dark:bg-zinc-900" value="Start & End Location">Start & End Location</option>
+                  <option className="bg-white dark:bg-zinc-900" value="Pace & Heart Rate">Pace & Heart Rate</option>
                 </select>
               </div>
             </div>
 
             <label className="flex items-start justify-between gap-3 pt-1 cursor-pointer">
               <div>
-                <p className="text-sm font-bold text-zinc-100">Mute Activity</p>
-                <p className="text-xs text-zinc-400">
+                <p className="text-sm font-bold">Mute Activity</p>
+                <p className="text-xs text-zinc-500">
                   Don't publish to Home or Club feeds. Still visible on your profile.
                 </p>
               </div>
@@ -785,7 +803,7 @@ export default function RecordTab({
             <button
               type="button"
               onClick={resetManualForm}
-              className="w-full py-3 rounded-full border border-red-500/60 text-red-400 font-bold text-sm flex items-center justify-center gap-1.5"
+              className="w-full py-3 rounded-full border border-red-500/60 text-red-500 dark:text-red-400 font-bold text-sm flex items-center justify-center gap-1.5"
             >
               <RotateCcw className="w-4 h-4" /> Discard activity
             </button>
@@ -795,8 +813,8 @@ export default function RecordTab({
               disabled={!canSaveManual}
               className={`w-full py-3.5 rounded-full font-bold text-sm flex items-center justify-center gap-2 transition ${
                 canSaveManual
-                  ? 'bg-orange-500 text-zinc-950 shadow-lg shadow-orange-500/20'
-                  : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
+                  ? 'bg-orange-500 text-white dark:text-zinc-950 shadow-lg shadow-orange-500/20'
+                  : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 cursor-not-allowed'
               }`}
             >
               <CheckCircle2 className="w-4 h-4" /> Save Activity
@@ -838,6 +856,13 @@ export default function RecordTab({
         <EffortPickerModal
           initialEffort={perceivedEffort}
           onConfirm={setPerceivedEffort}
+          onClose={() => setActivePicker(null)}
+        />
+      )}
+      {activePicker === 'muscles' && (
+        <MusclePickerModal
+          selectedMuscles={targetMuscles}
+          onConfirm={setTargetMuscles}
           onClose={() => setActivePicker(null)}
         />
       )}

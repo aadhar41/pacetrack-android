@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Home,
   Calendar,
@@ -6,8 +6,6 @@ import {
   BarChart2,
   User,
   Trash2,
-  Download,
-  Upload,
   MapPin,
   Clock,
   Footprints,
@@ -19,6 +17,8 @@ import {
   Waves,
   HeartPulse,
   Layers,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { db, ACTIVITY_TYPES } from './db/database';
 import { formatDuration, formatPace } from './domain/metrics';
@@ -35,6 +35,7 @@ import {
 } from './components/Visuals';
 import RecordTab from './components/RecordTab';
 import ActivityDetailModal from './components/ActivityDetailModal';
+import YouProfileTab from './components/YouProfileTab';
 
 const ACTIVITY_ICONS = {
   walking: Footprints,
@@ -46,6 +47,7 @@ const ACTIVITY_ICONS = {
 };
 
 export default function App() {
+  const [theme, setTheme] = useState(() => localStorage.getItem('pacetrack_theme') || 'dark');
   const [activeTab, setActiveTab] = useState('home');
   const [activities, setActivities] = useState([]);
   const [gearList, setGearList] = useState([]);
@@ -61,10 +63,17 @@ export default function App() {
   const [recordMode, setRecordMode] = useState('manual');
   const [selectedType, setSelectedType] = useState('walking');
   const [selectedGearId, setSelectedGearId] = useState('');
-
-  const [newGearName, setNewGearName] = useState('');
   const [importStatus, setImportStatus] = useState('');
-  const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    localStorage.setItem('pacetrack_theme', theme);
+  }, [theme]);
 
   const loadData = async () => {
     const allActs = await db.activities.orderBy('activityDate').reverse().toArray();
@@ -105,17 +114,9 @@ export default function App() {
     await loadData();
   };
 
-  const handleAddGear = async (e) => {
-    e.preventDefault();
-    if (!newGearName.trim()) return;
+  const handleAddGear = async (name) => {
     const uuid = crypto.randomUUID();
-    await db.gear.add({
-      uuid,
-      name: newGearName.trim(),
-      initialMeters: 0,
-      retired: false,
-    });
-    setNewGearName('');
+    await db.gear.add({ uuid, name, initialMeters: 0, retired: false });
     setSelectedGearId(uuid);
     await loadData();
   };
@@ -152,9 +153,7 @@ export default function App() {
       try {
         await navigator.share({ title: 'PaceTrack Backup', files: [file] });
         return;
-      } catch (_) {
-        // Fallback to download
-      }
+      } catch (_) {}
     }
 
     const url = URL.createObjectURL(blob);
@@ -256,56 +255,75 @@ export default function App() {
   const filteredActivities =
     filterType === 'all' ? activities : activities.filter((a) => a.type === filterType);
 
+  const cardClass =
+    'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl';
+
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col max-w-md mx-auto">
-      {/* Top Bar */}
-      <header className="px-4 py-3.5 border-b border-zinc-800/80 flex items-center justify-between sticky top-0 bg-zinc-950/90 backdrop-blur-md z-20">
+    <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col max-w-md mx-auto transition-colors">
+      {/* Top Bar with Theme Switch */}
+      <header className="px-4 py-3.5 border-b border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between sticky top-0 bg-zinc-50/90 dark:bg-zinc-950/90 backdrop-blur-md z-20">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center">
-            <Activity className="w-4 h-4 text-orange-400" />
+            <Activity className="w-4 h-4 text-orange-500" />
           </div>
           <div>
             <h1 className="text-base font-bold tracking-tight leading-none">PaceTrack</h1>
             <p className="text-[10px] text-zinc-500 mt-0.5">Offline Fitness Log</p>
           </div>
         </div>
-        <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300">
-          {activities.length} Activities
-        </span>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            className="p-2 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-orange-500/50 transition"
+            aria-label="Toggle Light/Dark Theme"
+          >
+            {theme === 'dark' ? (
+              <Sun className="w-4 h-4 text-amber-400" />
+            ) : (
+              <Moon className="w-4 h-4 text-zinc-700" />
+            )}
+          </button>
+
+          <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+            {activities.length}
+          </span>
+        </div>
       </header>
 
       <main className="flex-1 p-4 pb-28 overflow-y-auto space-y-5">
         {activeTab === 'home' && (
           <>
-            <div className="bg-gradient-to-br from-zinc-900 via-zinc-900 to-orange-950/25 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between gap-4">
+            <div className="bg-gradient-to-br from-white via-white to-orange-50 dark:from-zinc-900 dark:via-zinc-900 dark:to-orange-950/25 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 flex items-center justify-between gap-4">
               <div className="space-y-1.5">
-                <span className="text-[11px] uppercase tracking-wider font-semibold text-orange-400">
+                <span className="text-[11px] uppercase tracking-wider font-semibold text-orange-500">
                   7-Day Distance Goal
                 </span>
                 <div className="flex items-baseline gap-1.5">
-                  <span className="text-2xl font-extrabold text-zinc-100">{weeklyDistanceKm}</span>
-                  <span className="text-xs text-zinc-400">/ {weeklyGoalKm} km</span>
+                  <span className="text-2xl font-extrabold">{weeklyDistanceKm}</span>
+                  <span className="text-xs text-zinc-500">/ {weeklyGoalKm} km</span>
                 </div>
-                <p className="text-xs text-zinc-400">
-                  All-time: <strong className="text-zinc-200">{totalDistanceKm} km</strong> •{' '}
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  All-time: <strong>{totalDistanceKm} km</strong> •{' '}
                   {formatDuration(totalDurationSec)}
                 </p>
               </div>
               <WeeklyGoalRing currentKm={weeklyDistanceKm} goalKm={weeklyGoalKm} />
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-2">
+            <div className={`${cardClass} p-4 space-y-2`}>
               <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
                   Last 7 Days Distance (km)
                 </h2>
-                <TrendingUp className="w-4 h-4 text-emerald-400" />
+                <TrendingUp className="w-4 h-4 text-emerald-500" />
               </div>
               <SevenDayBarChart data={last7Days} />
             </div>
 
             <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2.5">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-2.5">
                 Quick Log Activity
               </h2>
               <div className="grid grid-cols-2 gap-2.5">
@@ -319,13 +337,13 @@ export default function App() {
                         setRecordMode('manual');
                         setActiveTab('record');
                       }}
-                      className="flex items-center gap-3 p-3 rounded-xl bg-zinc-900 border border-zinc-800/90 hover:border-zinc-700 active:scale-[0.98] transition text-left"
+                      className="flex items-center gap-3 p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800/90 hover:border-zinc-400 dark:hover:border-zinc-700 active:scale-[0.98] transition text-left"
                     >
                       <div className={`p-2 rounded-lg ${meta.bg}`}>
                         <Icon className={`w-4 h-4 ${meta.color}`} />
                       </div>
                       <div className="min-w-0">
-                        <p className="font-semibold text-xs text-zinc-100 truncate">{meta.label}</p>
+                        <p className="font-semibold text-xs truncate">{meta.label}</p>
                         <p className="text-[10px] text-zinc-500">
                           {meta.supportsGps ? 'GPS / Manual' : 'Manual'}
                         </p>
@@ -338,18 +356,18 @@ export default function App() {
 
             <div>
               <div className="flex items-center justify-between mb-2.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
                   Recent Sessions
                 </h2>
                 <button
                   onClick={() => setActiveTab('log')}
-                  className="text-xs text-orange-400 font-medium flex items-center gap-0.5"
+                  className="text-xs text-orange-500 font-medium flex items-center gap-0.5"
                 >
                   History <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
               {activities.length === 0 ? (
-                <div className="bg-zinc-900/60 border border-dashed border-zinc-800 rounded-2xl p-6 text-center text-xs text-zinc-500">
+                <div className="bg-white/60 dark:bg-zinc-900/60 border border-dashed border-zinc-300 dark:border-zinc-800 rounded-2xl p-6 text-center text-xs text-zinc-500">
                   No workouts logged yet. Tap any activity above or press <strong>+</strong> below.
                 </div>
               ) : (
@@ -376,8 +394,8 @@ export default function App() {
                 onClick={() => setFilterType('all')}
                 className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition ${
                   filterType === 'all'
-                    ? 'bg-orange-500 text-zinc-950 font-semibold'
-                    : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
+                    ? 'bg-orange-500 text-white dark:text-zinc-950 font-semibold'
+                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800'
                 }`}
               >
                 All ({activities.length})
@@ -388,8 +406,8 @@ export default function App() {
                   onClick={() => setFilterType(key)}
                   className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition ${
                     filterType === key
-                      ? 'bg-orange-500 text-zinc-950 font-semibold'
-                      : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
+                      ? 'bg-orange-500 text-white dark:text-zinc-950 font-semibold'
+                      : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800'
                   }`}
                 >
                   {meta.label}
@@ -398,7 +416,7 @@ export default function App() {
             </div>
 
             {filteredActivities.length === 0 ? (
-              <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl p-10 text-center text-xs text-zinc-500">
+              <div className={`${cardClass} p-10 text-center text-xs text-zinc-500`}>
                 No workouts found for this filter.
               </div>
             ) : (
@@ -435,22 +453,22 @@ export default function App() {
 
         {activeTab === 'progress' && (
           <div className="space-y-4">
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-2.5">
+            <div className={`${cardClass} p-4 space-y-2.5`}>
               <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
                   Distance Progression (Recent 12)
                 </h2>
-                <TrendingUp className="w-4 h-4 text-emerald-400" />
+                <TrendingUp className="w-4 h-4 text-emerald-500" />
               </div>
               <PerformanceAreaChart data={distanceTrend} />
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-3.5 space-y-1">
-                <div className="flex items-center gap-1.5 text-amber-400 text-xs font-semibold">
+              <div className={`${cardClass} p-3.5 space-y-1`}>
+                <div className="flex items-center gap-1.5 text-amber-500 text-xs font-semibold">
                   <Award className="w-4 h-4" /> Longest Distance
                 </div>
-                <p className="text-lg font-bold text-zinc-100">
+                <p className="text-lg font-bold">
                   {longestDistanceAct?.distanceMeters
                     ? `${(longestDistanceAct.distanceMeters / 1000).toFixed(2)} km`
                     : '--'}
@@ -462,11 +480,11 @@ export default function App() {
                 </p>
               </div>
 
-              <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-3.5 space-y-1">
-                <div className="flex items-center gap-1.5 text-cyan-400 text-xs font-semibold">
+              <div className={`${cardClass} p-3.5 space-y-1`}>
+                <div className="flex items-center gap-1.5 text-cyan-500 text-xs font-semibold">
                   <Clock className="w-4 h-4" /> Longest Session
                 </div>
-                <p className="text-lg font-bold text-zinc-100">
+                <p className="text-lg font-bold">
                   {longestDurationAct ? formatDuration(longestDurationAct.durationSeconds) : '--'}
                 </p>
                 <p className="text-[11px] text-zinc-500">
@@ -477,8 +495,8 @@ export default function App() {
               </div>
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            <div className={`${cardClass} p-4 space-y-3`}>
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
                 Time Split by Sport
               </h2>
               <ActivityShareBar breakdown={breakdown} />
@@ -487,7 +505,7 @@ export default function App() {
                 {breakdown.map((b) => (
                   <div
                     key={b.key}
-                    className="flex items-center justify-between py-2 border-t border-zinc-800/70 first:border-t-0"
+                    className="flex items-center justify-between py-2 border-t border-zinc-200 dark:border-zinc-800/70 first:border-t-0"
                   >
                     <div>
                       <p className={`text-xs font-semibold ${b.colorClass}`}>{b.name}</p>
@@ -495,9 +513,7 @@ export default function App() {
                         {b.sessions} sessions • {b.durationMins} mins
                       </p>
                     </div>
-                    <span className="font-mono text-xs font-bold text-zinc-200">
-                      {b.distanceKm} km
-                    </span>
+                    <span className="font-mono text-xs font-bold">{b.distanceKm} km</span>
                   </div>
                 ))}
               </div>
@@ -506,109 +522,18 @@ export default function App() {
         )}
 
         {activeTab === 'profile' && (
-          <div className="space-y-4">
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
-              <h2 className="font-bold text-sm">Weekly Distance Target</h2>
-              <div className="flex items-center gap-3">
-                <input
-                  type="number"
-                  min="1"
-                  max="500"
-                  value={weeklyGoalKm}
-                  onChange={(e) => updateWeeklyGoal(e.target.value)}
-                  className="w-28 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm font-bold text-orange-400"
-                />
-                <span className="text-xs text-zinc-400">kilometres / week</span>
-              </div>
-            </div>
-
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
-              <h2 className="font-bold text-sm">My Gear & Shoes</h2>
-              <form onSubmit={handleAddGear} className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="e.g., Reebok Coastland Echelon"
-                  value={newGearName}
-                  onChange={(e) => setNewGearName(e.target.value)}
-                  className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs"
-                />
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-orange-500 text-zinc-950 font-bold text-xs"
-                >
-                  Add
-                </button>
-              </form>
-              {gearList.length > 0 && (
-                <div className="space-y-2 pt-1">
-                  {gearList.map((g) => {
-                    const gearMeters = activities
-                      .filter((a) => a.gearId === g.uuid)
-                      .reduce((sum, a) => sum + (a.distanceMeters || 0), 0);
-                    return (
-                      <div
-                        key={g.uuid}
-                        className="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
-                      >
-                        <span className="font-medium text-zinc-200">👟 {g.name}</span>
-                        <div className="flex items-center gap-2.5">
-                          <span className="font-mono text-emerald-400 font-bold">
-                            {(gearMeters / 1000).toFixed(2)} km
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteGear(g)}
-                            className="text-zinc-600 hover:text-red-400"
-                            aria-label="Remove gear"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
-              <h2 className="font-bold text-sm">Data Backup, Import & Export</h2>
-              <p className="text-xs text-zinc-400">
-                Export all workouts, GPS coordinates, and gear to JSON, or restore a backup file without duplicating existing activities.
-              </p>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={exportJsonBackup}
-                  className="py-3 px-3 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-emerald-500/50 flex items-center justify-center gap-2 text-xs font-semibold text-emerald-400"
-                >
-                  <Download className="w-4 h-4" /> Export JSON
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="py-3 px-3 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-orange-500/50 flex items-center justify-center gap-2 text-xs font-semibold text-orange-400"
-                >
-                  <Upload className="w-4 h-4" /> Import JSON
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/json,.json"
-                  onChange={handleImportJson}
-                  className="hidden"
-                />
-              </div>
-
-              {importStatus && (
-                <p className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2">
-                  {importStatus}
-                </p>
-              )}
-            </div>
-          </div>
+          <YouProfileTab
+            activities={activities}
+            gearList={gearList}
+            weeklyGoalKm={weeklyGoalKm}
+            onUpdateWeeklyGoal={updateWeeklyGoal}
+            onAddGear={handleAddGear}
+            onDeleteGear={handleDeleteGear}
+            onExportJson={exportJsonBackup}
+            onImportJson={handleImportJson}
+            importStatus={importStatus}
+            onOpenActivity={openActivityDetail}
+          />
         )}
       </main>
 
@@ -620,13 +545,13 @@ export default function App() {
       />
 
       {/* Bottom 5-Tab Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800/90 grid grid-cols-5 items-center py-1.5 pb-[calc(0.4rem+env(safe-area-inset-bottom))] z-30">
+      <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800/90 grid grid-cols-5 items-center py-1.5 pb-[calc(0.4rem+env(safe-area-inset-bottom))] z-30">
         {[
           { id: 'home', label: 'Home', icon: Home },
           { id: 'log', label: 'Log', icon: Calendar },
           { id: 'record', label: 'Record', icon: Plus, isCenter: true },
           { id: 'progress', label: 'Progress', icon: BarChart2 },
-          { id: 'profile', label: 'Profile', icon: User },
+          { id: 'profile', label: 'You', icon: User },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -639,10 +564,10 @@ export default function App() {
                 className="flex flex-col items-center justify-center -mt-5"
                 aria-label="Record workout"
               >
-                <div className="w-12 h-12 rounded-2xl bg-orange-500 text-zinc-950 flex items-center justify-center shadow-lg shadow-orange-500/30 active:scale-95 transition">
+                <div className="w-12 h-12 rounded-2xl bg-orange-500 text-white dark:text-zinc-950 flex items-center justify-center shadow-lg shadow-orange-500/30 active:scale-95 transition">
                   <Icon className="w-6 h-6 stroke-[2.5]" />
                 </div>
-                <span className="text-[10px] font-semibold text-orange-400 mt-1">Record</span>
+                <span className="text-[10px] font-semibold text-orange-500 mt-1">Record</span>
               </button>
             );
           }
@@ -652,7 +577,7 @@ export default function App() {
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium transition ${
-                isActive ? 'text-orange-400' : 'text-zinc-500'
+                isActive ? 'text-orange-500' : 'text-zinc-500'
               }`}
             >
               <Icon className="w-5 h-5" />
@@ -673,7 +598,7 @@ function ActivityCard({ activity, gearList, onOpen, onDelete }) {
   return (
     <div
       onClick={onOpen}
-      className="bg-zinc-900 border border-zinc-800/90 hover:border-zinc-700 rounded-2xl p-3.5 space-y-2.5 cursor-pointer active:scale-[0.99] transition"
+      className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800/90 hover:border-zinc-400 dark:hover:border-zinc-700 rounded-2xl p-3.5 space-y-2.5 cursor-pointer active:scale-[0.99] transition"
     >
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-2.5">
@@ -682,11 +607,9 @@ function ActivityCard({ activity, gearList, onOpen, onDelete }) {
           </div>
           <div>
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-sm font-bold text-zinc-100">
-                {activity.title || meta.label}
-              </span>
+              <span className="text-sm font-bold">{activity.title || meta.label}</span>
               {activity.tag && (
-                <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300 font-semibold">
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-500 dark:text-orange-300 font-semibold">
                   {activity.tag}
                 </span>
               )}
@@ -702,28 +625,28 @@ function ActivityCard({ activity, gearList, onOpen, onDelete }) {
             e.stopPropagation();
             onDelete(activity);
           }}
-          className="text-zinc-600 hover:text-red-400 p-1"
+          className="text-zinc-400 dark:text-zinc-600 hover:text-red-500 p-1"
           aria-label="Delete workout"
         >
           <Trash2 className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-800/70 text-xs">
-        <div className="flex items-center gap-1.5 text-zinc-300">
-          <Clock className="w-3.5 h-3.5 text-zinc-500" />
+      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800/70 text-xs">
+        <div className="flex items-center gap-1.5">
+          <Clock className="w-3.5 h-3.5 text-zinc-400" />
           <span>{formatDuration(activity.durationSeconds)}</span>
         </div>
-        <div className="flex items-center gap-1.5 text-zinc-300">
-          <MapPin className="w-3.5 h-3.5 text-zinc-500" />
+        <div className="flex items-center gap-1.5">
+          <MapPin className="w-3.5 h-3.5 text-zinc-400" />
           <span>
             {activity.distanceMeters !== null
               ? `${(activity.distanceMeters / 1000).toFixed(2)} km`
               : '--'}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 text-zinc-300">
-          <Footprints className="w-3.5 h-3.5 text-zinc-500" />
+        <div className="flex items-center gap-1.5">
+          <Footprints className="w-3.5 h-3.5 text-zinc-400" />
           <span>{activity.paceSecondsPerKm ? formatPace(activity.paceSecondsPerKm) : '--'}</span>
         </div>
       </div>
