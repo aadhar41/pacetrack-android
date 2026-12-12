@@ -35,7 +35,7 @@ export default function YouProfileTab({
   importStatus,
   onOpenActivity,
 }) {
-  const [subTab, setSubTab] = useState('progress'); // 'progress' | 'activities' | 'gallery' | 'more'
+  const [subTab, setSubTab] = useState('progress');
   const [newGearName, setNewGearName] = useState('');
   const [isEditingBio, setIsEditingBio] = useState(false);
 
@@ -99,7 +99,6 @@ export default function YouProfileTab({
     navigator.clipboard?.writeText(text);
   };
 
-  // Weekly & Streaks Calculation
   const last7Days = buildLast7DaysSeries(activities);
   const weeklyDistanceKm = Number(
     last7Days.reduce((sum, d) => sum + d.distanceKm, 0).toFixed(1)
@@ -113,7 +112,6 @@ export default function YouProfileTab({
   const photosOnly = activities.filter((a) => a.photoDataUrl);
   const gpsRoutesCount = activities.filter((a) => a.source === 'gps').length;
 
-  // Dynamic Challenges
   const activeDaysThisMonth = new Set(
     activities
       .filter((a) => a.activityDate.startsWith(new Date().toISOString().slice(0, 7)))
@@ -123,31 +121,36 @@ export default function YouProfileTab({
   const totalDistanceKm =
     activities.reduce((sum, a) => sum + (a.distanceMeters || 0), 0) / 1000;
 
+  const cardClass =
+    'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl';
+  const subBoxClass =
+    'bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl';
+
   return (
     <div className="space-y-4">
       {/* Year in Sport Banner */}
-      <div className="bg-gradient-to-r from-orange-500/15 via-zinc-900 to-zinc-900 border border-orange-500/30 rounded-2xl p-3.5 flex items-center justify-between">
+      <div className="bg-gradient-to-r from-orange-500/15 via-white to-white dark:from-orange-500/15 dark:via-zinc-900 dark:to-zinc-900 border border-orange-500/30 rounded-2xl p-3.5 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-orange-500 text-zinc-950 flex items-center justify-center font-black text-xs">
+          <div className="w-9 h-9 rounded-xl bg-orange-500 text-white dark:text-zinc-950 flex items-center justify-center font-black text-xs">
             2026
           </div>
           <div>
-            <p className="text-xs font-bold text-zinc-100">Your Year In Sport</p>
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-xs font-bold">Your Year In Sport</p>
+            <p className="text-[11px] text-zinc-500">
               {activities.length} activities • {totalDistanceKm.toFixed(1)} km logged
             </p>
           </div>
         </div>
-        <Sparkles className="w-4 h-4 text-orange-400" />
+        <Sparkles className="w-4 h-4 text-orange-500" />
       </div>
 
       {/* Athlete Header Card */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+      <div className={`${cardClass} p-4 space-y-3`}>
         <div className="flex items-center gap-3.5">
           <button
             type="button"
             onClick={() => avatarInputRef.current?.click()}
-            className="w-16 h-16 rounded-full bg-zinc-800 border-2 border-orange-500/60 overflow-hidden flex items-center justify-center shrink-0 text-lg font-extrabold text-orange-400"
+            className="w-16 h-16 rounded-full bg-zinc-100 dark:bg-zinc-800 border-2 border-orange-500/60 overflow-hidden flex items-center justify-center shrink-0 text-lg font-extrabold text-orange-500"
           >
             {profile.avatar ? (
               <img src={profile.avatar} alt={profile.name} className="w-full h-full object-cover" />
@@ -169,17 +172,17 @@ export default function YouProfileTab({
                 type="text"
                 value={profile.name}
                 onChange={(e) => saveProfile({ ...profile, name: e.target.value })}
-                className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1 text-sm font-bold text-zinc-100"
+                className={`w-full ${subBoxClass} px-2.5 py-1 text-sm font-bold`}
               />
             ) : (
-              <h2 className="text-lg font-bold text-zinc-100 truncate">{profile.name}</h2>
+              <h2 className="text-lg font-bold truncate">{profile.name}</h2>
             )}
-            <p className="text-xs text-zinc-400">{activities.length} activities</p>
+            <p className="text-xs text-zinc-500">{activities.length} activities</p>
             <div className="flex items-center gap-3 mt-1 text-[11px] font-semibold">
-              <span className="text-zinc-300 flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-orange-400" /> Top 10% in 2026
+              <span className="text-zinc-600 dark:text-zinc-300 flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-orange-500" /> Top 10% in 2026
               </span>
-              <span className="text-orange-400 flex items-center gap-1">
+              <span className="text-orange-500 flex items-center gap-1">
                 <Flame className="w-3 h-3 fill-current" /> Active Streak
               </span>
             </div>
@@ -191,21 +194,21 @@ export default function YouProfileTab({
             rows="2"
             value={profile.bio}
             onChange={(e) => saveProfile({ ...profile, bio: e.target.value })}
-            className="w-full bg-zinc-950 border border-zinc-700 rounded-xl p-2.5 text-xs text-zinc-200"
+            className={`w-full ${subBoxClass} p-2.5 text-xs`}
           />
         ) : (
-          <p className="text-xs text-zinc-300 leading-relaxed">{profile.bio}</p>
+          <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">{profile.bio}</p>
         )}
 
         <div className="grid grid-cols-2 gap-2.5 pt-1">
           <button
             type="button"
             onClick={() => setIsEditingBio(!isEditingBio)}
-            className="py-2 rounded-full border border-zinc-700 text-xs font-semibold text-zinc-200 flex items-center justify-center gap-1.5"
+            className="py-2 rounded-full border border-zinc-300 dark:border-zinc-700 text-xs font-semibold flex items-center justify-center gap-1.5"
           >
             {isEditingBio ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" /> Save profile
+                <Check className="w-3.5 h-3.5 text-emerald-500" /> Save profile
               </>
             ) : (
               <>
@@ -216,15 +219,15 @@ export default function YouProfileTab({
           <button
             type="button"
             onClick={shareProfileSummary}
-            className="py-2 rounded-full border border-zinc-700 text-xs font-semibold text-zinc-200 flex items-center justify-center gap-1.5"
+            className="py-2 rounded-full border border-zinc-300 dark:border-zinc-700 text-xs font-semibold flex items-center justify-center gap-1.5"
           >
             <Share2 className="w-3.5 h-3.5" /> Share profile
           </button>
         </div>
       </div>
 
-      {/* 4 Sub-Tabs: Progress | Activities | Gallery | More */}
-      <div className="grid grid-cols-4 border-b border-zinc-800 text-xs font-semibold">
+      {/* 4 Sub-Tabs */}
+      <div className="grid grid-cols-4 border-b border-zinc-200 dark:border-zinc-800 text-xs font-semibold">
         {[
           { id: 'progress', label: 'Progress', icon: BarChart2 },
           { id: 'activities', label: 'Activities', icon: Activity },
@@ -240,8 +243,8 @@ export default function YouProfileTab({
               onClick={() => setSubTab(t.id)}
               className={`py-2.5 flex flex-col items-center gap-1 border-b-2 transition ${
                 active
-                  ? 'border-orange-500 text-orange-400'
-                  : 'border-transparent text-zinc-500 hover:text-zinc-300'
+                  ? 'border-orange-500 text-orange-500'
+                  : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -254,38 +257,34 @@ export default function YouProfileTab({
       {/* SUB-TAB 1: PROGRESS */}
       {subTab === 'progress' && (
         <div className="space-y-4">
-          {/* This Week Summary + 12-Week Curve */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+          <div className={`${cardClass} p-4 space-y-3`}>
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-100">This week</h3>
-              <span className="text-[11px] px-2.5 py-1 rounded-full bg-zinc-950 border border-zinc-800 text-zinc-300">
+              <h3 className="text-sm font-bold">This week</h3>
+              <span className={`text-[11px] px-2.5 py-1 rounded-full ${subBoxClass}`}>
                 All Sports
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <p className="text-[11px] text-zinc-500">Time</p>
-                <p className="text-base font-extrabold text-zinc-100">
-                  {formatDuration(weeklyDurationSec)}
-                </p>
+                <p className="text-base font-extrabold">{formatDuration(weeklyDurationSec)}</p>
               </div>
               <div>
                 <p className="text-[11px] text-zinc-500">Distance</p>
-                <p className="text-base font-extrabold text-orange-400">{weeklyDistanceKm} km</p>
+                <p className="text-base font-extrabold text-orange-500">{weeklyDistanceKm} km</p>
               </div>
               <div>
                 <p className="text-[11px] text-zinc-500">Elev Gain</p>
-                <p className="text-base font-extrabold text-zinc-100">{weeklyElevM} m</p>
+                <p className="text-base font-extrabold">{weeklyElevM} m</p>
               </div>
             </div>
             <PerformanceAreaChart data={distanceTrend} />
           </div>
 
-          {/* Weekly Training Log Bubble Strip (M T W T F S S) */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+          <div className={`${cardClass} p-4 space-y-3`}>
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-100">Training Log</h3>
-              <span className="text-xs font-bold text-emerald-400">{weeklyDistanceKm} km</span>
+              <h3 className="text-sm font-bold">Training Log</h3>
+              <span className="text-xs font-bold text-emerald-500">{weeklyDistanceKm} km</span>
             </div>
             <div className="grid grid-cols-7 gap-1.5 text-center">
               {last7Days.map((d) => {
@@ -293,16 +292,16 @@ export default function YouProfileTab({
                 const hasAct = d.sessions > 0;
                 return (
                   <div key={d.date} className="flex flex-col items-center gap-2">
-                    <span className="text-[11px] font-semibold text-zinc-400">
+                    <span className="text-[11px] font-semibold text-zinc-500">
                       {d.day.slice(0, 1)}
                     </span>
                     <div
                       className={`w-10 h-10 rounded-full flex items-center justify-center text-[10px] font-bold transition ${
                         hasDist
-                          ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-300'
+                          ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-600 dark:text-emerald-300'
                           : hasAct
-                          ? 'bg-orange-500/20 border border-orange-500/50 text-orange-300'
-                          : 'bg-zinc-950 border border-zinc-800 text-zinc-600'
+                          ? 'bg-orange-500/20 border border-orange-500/50 text-orange-600 dark:text-orange-300'
+                          : 'bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-zinc-400'
                       }`}
                     >
                       {hasDist ? `${d.distanceKm}` : hasAct ? '✓' : '·'}
@@ -313,19 +312,18 @@ export default function YouProfileTab({
             </div>
           </div>
 
-          {/* Best Efforts & Goals Row */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+          <div className={`${cardClass} p-4 space-y-3`}>
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-100">Best Efforts</h3>
+              <h3 className="text-sm font-bold">Best Efforts</h3>
               <span className="text-[10px] text-zinc-500">5K Personal Record</span>
             </div>
-            <div className="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-xl p-3">
+            <div className={`flex items-center justify-between ${subBoxClass} p-3`}>
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 font-black text-xs">
+                <div className="w-9 h-9 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-500 font-black text-xs">
                   PR
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-zinc-100">5K PR</p>
+                  <p className="text-xs font-bold">5K PR</p>
                   <p className="text-[11px] text-zinc-500">Verified Personal Best</p>
                 </div>
               </div>
@@ -333,15 +331,14 @@ export default function YouProfileTab({
                 type="text"
                 value={profile.pr5k}
                 onChange={(e) => saveProfile({ ...profile, pr5k: e.target.value })}
-                className="w-20 bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1 text-right font-mono text-sm font-bold text-amber-400"
+                className="w-20 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-2 py-1 text-right font-mono text-sm font-bold text-amber-500"
               />
             </div>
           </div>
 
-          {/* Weekly Goal Ring Card */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between">
+          <div className={`${cardClass} p-4 flex items-center justify-between`}>
             <div className="space-y-1.5">
-              <h3 className="text-sm font-bold text-zinc-100">Weekly Distance Goal</h3>
+              <h3 className="text-sm font-bold">Weekly Distance Goal</h3>
               <div className="flex items-center gap-2">
                 <input
                   type="number"
@@ -349,9 +346,9 @@ export default function YouProfileTab({
                   max="500"
                   value={weeklyGoalKm}
                   onChange={(e) => onUpdateWeeklyGoal(e.target.value)}
-                  className="w-20 bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1 text-sm font-bold text-orange-400"
+                  className={`w-20 ${subBoxClass} px-2.5 py-1 text-sm font-bold text-orange-500`}
                 />
-                <span className="text-xs text-zinc-400">km / week</span>
+                <span className="text-xs text-zinc-500">km / week</span>
               </div>
             </div>
             <WeeklyGoalRing currentKm={weeklyDistanceKm} goalKm={weeklyGoalKm} />
@@ -359,7 +356,7 @@ export default function YouProfileTab({
         </div>
       )}
 
-      {/* SUB-TAB 2: ACTIVITIES FEED (WITH CARBON SAVED) */}
+      {/* SUB-TAB 2: ACTIVITIES FEED */}
       {subTab === 'activities' && (
         <div className="space-y-3">
           {activities.length === 0 ? (
@@ -374,14 +371,14 @@ export default function YouProfileTab({
                 <div
                   key={act.id}
                   onClick={() => onOpenActivity(act)}
-                  className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3 cursor-pointer"
+                  className={`${cardClass} p-4 space-y-3 cursor-pointer`}
                 >
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-xs font-bold text-orange-400">
+                    <div className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-xs font-bold text-orange-500">
                       {profile.name.slice(0, 2).toUpperCase()}
                     </div>
                     <div>
-                      <p className="text-xs font-bold text-zinc-100">{profile.name}</p>
+                      <p className="text-xs font-bold">{profile.name}</p>
                       <p className="text-[10px] text-zinc-500">
                         {ACTIVITY_TYPES[act.type]?.label} • {act.activityDate}
                         {act.startTime ? ` at ${act.startTime}` : ''}
@@ -390,39 +387,37 @@ export default function YouProfileTab({
                   </div>
 
                   <div>
-                    <h4 className="text-sm font-bold text-zinc-100">
+                    <h4 className="text-sm font-bold">
                       {act.title || ACTIVITY_TYPES[act.type]?.label}
                     </h4>
                     {act.tag && (
-                      <span className="inline-block mt-1 text-[10px] px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-300 font-semibold">
+                      <span className="inline-block mt-1 text-[10px] px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-300 font-semibold">
                         {act.tag}
                       </span>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-zinc-800/80">
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800/80">
                     <div>
                       <p className="text-[10px] text-zinc-500">Distance</p>
-                      <p className="text-sm font-bold text-zinc-100">
+                      <p className="text-sm font-bold">
                         {act.distanceMeters !== null ? `${distKm.toFixed(2)} km` : '--'}
                       </p>
                     </div>
                     <div>
                       <p className="text-[10px] text-zinc-500">Time</p>
-                      <p className="text-sm font-bold text-zinc-100">
-                        {formatDuration(act.durationSeconds)}
-                      </p>
+                      <p className="text-sm font-bold">{formatDuration(act.durationSeconds)}</p>
                     </div>
                     <div>
                       <p className="text-[10px] text-zinc-500">
                         {carbonSavedKg ? 'Carbon Saved' : 'Avg Pace'}
                       </p>
                       {carbonSavedKg ? (
-                        <p className="text-sm font-bold text-emerald-400 flex items-center gap-1">
+                        <p className="text-sm font-bold text-emerald-500 flex items-center gap-1">
                           <Leaf className="w-3.5 h-3.5" /> {carbonSavedKg} kg CO2
                         </p>
                       ) : (
-                        <p className="text-sm font-bold text-zinc-100">
+                        <p className="text-sm font-bold">
                           {act.paceSecondsPerKm ? formatPace(act.paceSecondsPerKm) : '--'}
                         </p>
                       )}
@@ -433,7 +428,7 @@ export default function YouProfileTab({
                     <img
                       src={act.photoDataUrl}
                       alt="Activity"
-                      className="w-full max-h-44 object-cover rounded-xl border border-zinc-800"
+                      className="w-full max-h-44 object-cover rounded-xl border border-zinc-200 dark:border-zinc-800"
                     />
                   )}
                 </div>
@@ -447,7 +442,7 @@ export default function YouProfileTab({
       {subTab === 'gallery' && (
         <div>
           {photosOnly.length === 0 ? (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-8 text-center text-xs text-zinc-500">
+            <div className={`${cardClass} p-8 text-center text-xs text-zinc-500`}>
               No workout photos attached yet. Add photos when saving a Manual Activity.
             </div>
           ) : (
@@ -457,7 +452,7 @@ export default function YouProfileTab({
                   key={act.id}
                   type="button"
                   onClick={() => onOpenActivity(act)}
-                  className="aspect-square rounded-xl overflow-hidden border border-zinc-800"
+                  className="aspect-square rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800"
                 >
                   <img
                     src={act.photoDataUrl}
@@ -471,26 +466,24 @@ export default function YouProfileTab({
         </div>
       )}
 
-      {/* SUB-TAB 4: MORE (ROUTES, GEAR, CHALLENGES, TROPHY CASE, IMPORT/EXPORT) */}
+      {/* SUB-TAB 4: MORE */}
       {subTab === 'more' && (
         <div className="space-y-4">
-          {/* Routes Summary */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between">
+          <div className={`${cardClass} p-4 flex items-center justify-between`}>
             <div className="flex items-center gap-3">
-              <Route className="w-5 h-5 text-orange-400" />
+              <Route className="w-5 h-5 text-orange-500" />
               <div>
-                <p className="text-sm font-bold text-zinc-100">Saved GPS Routes</p>
-                <p className="text-xs text-zinc-400">{gpsRoutesCount} recorded outdoor tracks</p>
+                <p className="text-sm font-bold">Saved GPS Routes</p>
+                <p className="text-xs text-zinc-500">{gpsRoutesCount} recorded outdoor tracks</p>
               </div>
             </div>
-            <span className="text-sm font-bold text-zinc-200">{gpsRoutesCount}</span>
+            <span className="text-sm font-bold">{gpsRoutesCount}</span>
           </div>
 
-          {/* Gear & Shoes */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+          <div className={`${cardClass} p-4 space-y-3`}>
             <div className="flex items-center gap-2">
-              <Footprints className="w-4 h-4 text-orange-400" />
-              <h3 className="text-sm font-bold text-zinc-100">Gear & Walking Shoes</h3>
+              <Footprints className="w-4 h-4 text-orange-500" />
+              <h3 className="text-sm font-bold">Gear & Walking Shoes</h3>
             </div>
             <form
               onSubmit={(e) => {
@@ -506,11 +499,11 @@ export default function YouProfileTab({
                 placeholder="e.g., Reebok Coastland Echelon"
                 value={newGearName}
                 onChange={(e) => setNewGearName(e.target.value)}
-                className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs"
+                className={`flex-1 ${subBoxClass} px-3 py-2 text-xs placeholder:text-zinc-400`}
               />
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-orange-500 text-zinc-950 font-bold text-xs"
+                className="px-4 py-2 rounded-xl bg-orange-500 text-white dark:text-zinc-950 font-bold text-xs"
               >
                 Add
               </button>
@@ -524,17 +517,17 @@ export default function YouProfileTab({
                   return (
                     <div
                       key={g.uuid}
-                      className="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs"
+                      className={`flex items-center justify-between ${subBoxClass} px-3 py-2.5 text-xs`}
                     >
-                      <span className="font-medium text-zinc-200">👟 {g.name}</span>
+                      <span className="font-medium">👟 {g.name}</span>
                       <div className="flex items-center gap-2.5">
-                        <span className="font-mono text-emerald-400 font-bold">
+                        <span className="font-mono text-emerald-500 font-bold">
                           {(gearMeters / 1000).toFixed(1)} km
                         </span>
                         <button
                           type="button"
                           onClick={() => onDeleteGear(g)}
-                          className="text-zinc-600 hover:text-red-400"
+                          className="text-zinc-400 hover:text-red-500"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -546,26 +539,23 @@ export default function YouProfileTab({
             )}
           </div>
 
-          {/* Challenges */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+          <div className={`${cardClass} p-4 space-y-3`}>
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-100">Challenges</h3>
-              <span className="text-xs text-zinc-400">2 Active</span>
+              <h3 className="text-sm font-bold">Challenges</h3>
+              <span className="text-xs text-zinc-500">2 Active</span>
             </div>
-            <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-300 font-black text-xs shrink-0">
+            <div className={`${subBoxClass} p-3 flex items-center gap-3`}>
+              <div className="w-11 h-11 rounded-2xl bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-600 dark:text-cyan-300 font-black text-xs shrink-0">
                 10x
               </div>
               <div className="flex-1 min-w-0 space-y-1.5">
-                <p className="text-xs font-bold text-zinc-100 truncate">
-                  Monthly Ten Days Active Challenge
-                </p>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-xs font-bold truncate">Monthly Ten Days Active Challenge</p>
+                <p className="text-[11px] text-zinc-500">
                   {Math.min(10, activeDaysThisMonth)} days / 10 days
                 </p>
-                <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
+                <div className="h-1.5 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-emerald-400 rounded-full"
+                    className="h-full bg-emerald-500 rounded-full"
                     style={{ width: `${Math.min(100, activeDaysThisMonth * 10)}%` }}
                   />
                 </div>
@@ -573,23 +563,24 @@ export default function YouProfileTab({
             </div>
           </div>
 
-          {/* Trophy Case */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+          <div className={`${cardClass} p-4 space-y-3`}>
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-100">Trophy Case</h3>
-              <Trophy className="w-4 h-4 text-amber-400" />
+              <h3 className="text-sm font-bold">Trophy Case</h3>
+              <Trophy className="w-4 h-4 text-amber-500" />
             </div>
             <div className="grid grid-cols-4 gap-2 text-center">
               {[
-                { badge: '100', label: '100 km Club', unlocked: totalDistanceKm >= 100, color: 'text-orange-400 border-orange-500/40 bg-orange-500/15' },
-                { badge: '10x', label: '10 Active Days', unlocked: activeDaysThisMonth >= 10, color: 'text-cyan-400 border-cyan-500/40 bg-cyan-500/15' },
-                { badge: '5K', label: '5K Finisher', unlocked: activities.some((a) => (a.distanceMeters || 0) >= 5000), color: 'text-amber-400 border-amber-500/40 bg-amber-500/15' },
-                { badge: '400m', label: '400m+ Session', unlocked: activities.some((a) => (a.distanceMeters || 0) >= 400), color: 'text-emerald-400 border-emerald-500/40 bg-emerald-500/15' },
+                { badge: '100', label: '100 km Club', unlocked: totalDistanceKm >= 100, color: 'text-orange-500 border-orange-500/40 bg-orange-500/15' },
+                { badge: '10x', label: '10 Active Days', unlocked: activeDaysThisMonth >= 10, color: 'text-cyan-500 border-cyan-500/40 bg-cyan-500/15' },
+                { badge: '5K', label: '5K Finisher', unlocked: activities.some((a) => (a.distanceMeters || 0) >= 5000), color: 'text-amber-500 border-amber-500/40 bg-amber-500/15' },
+                { badge: '400m', label: '400m+ Session', unlocked: activities.some((a) => (a.distanceMeters || 0) >= 400), color: 'text-emerald-500 border-emerald-500/40 bg-emerald-500/15' },
               ].map((t) => (
                 <div
                   key={t.label}
                   className={`p-2 rounded-xl border flex flex-col items-center gap-1 ${
-                    t.unlocked ? t.color : 'border-zinc-800 bg-zinc-950 text-zinc-600 opacity-50'
+                    t.unlocked
+                      ? t.color
+                      : 'border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950 text-zinc-400 opacity-60'
                   }`}
                 >
                   <Award className="w-5 h-5" />
@@ -600,24 +591,23 @@ export default function YouProfileTab({
             </div>
           </div>
 
-          {/* Data Import & Export */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
-            <h3 className="text-sm font-bold text-zinc-100">Data Import & Export</h3>
-            <p className="text-xs text-zinc-400">
+          <div className={`${cardClass} p-4 space-y-3`}>
+            <h3 className="text-sm font-bold">Data Import & Export</h3>
+            <p className="text-xs text-zinc-500">
               Export all activities, GPS tracks, and gear to JSON, or import a backup file without duplicates.
             </p>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={onExportJson}
-                className="py-3 px-3 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-emerald-500/50 flex items-center justify-center gap-2 text-xs font-semibold text-emerald-400"
+                className={`py-3 px-3 ${subBoxClass} hover:border-emerald-500/50 flex items-center justify-center gap-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400`}
               >
                 <Download className="w-4 h-4" /> Export JSON
               </button>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="py-3 px-3 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-orange-500/50 flex items-center justify-center gap-2 text-xs font-semibold text-orange-400"
+                className={`py-3 px-3 ${subBoxClass} hover:border-orange-500/50 flex items-center justify-center gap-2 text-xs font-semibold text-orange-600 dark:text-orange-400`}
               >
                 <Upload className="w-4 h-4" /> Import JSON
               </button>
@@ -630,7 +620,7 @@ export default function YouProfileTab({
               />
             </div>
             {importStatus && (
-              <p className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2">
+              <p className="text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2">
                 {importStatus}
               </p>
             )}

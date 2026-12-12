@@ -13,6 +13,7 @@
     "@capacitor/android": "^8.6.3",
     "@capacitor/core": "^8.6.3",
     "@capacitor/geolocation": "^8.2.6",
+    "@capacitor/status-bar": "^8.0.4",
     "dexie": "^4.4.7",
     "lucide-react": "^1.90.0",
     "react": "^19.3.1",

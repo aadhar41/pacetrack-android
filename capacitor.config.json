@@ -1,5 +1,12 @@
 {
   "appId": "com.aadhargaur.pacetrack",
   "appName": "PaceTrack",
-  "webDir": "dist"
+  "webDir": "dist",
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "DARK",
+      "backgroundColor": "#09090b"
+    }
+  }
 }

@@ -26,7 +26,7 @@ export function WeeklyGoalRing({ currentKm, goalKm }) {
           cy="42"
           r={radius}
           fill="transparent"
-          stroke="#27272a"
+          stroke="var(--bg-subtle)"
           strokeWidth="7"
         />
         <circle
@@ -34,7 +34,7 @@ export function WeeklyGoalRing({ currentKm, goalKm }) {
           cy="42"
           r={radius}
           fill="transparent"
-          stroke="#10b981"
+          stroke="#f97316"
           strokeWidth="7"
           strokeLinecap="round"
           strokeDasharray={circumference}
@@ -43,8 +43,8 @@ export function WeeklyGoalRing({ currentKm, goalKm }) {
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-base font-bold text-zinc-100">{pct}%</span>
-        <span className="text-[10px] text-zinc-400">Goal</span>
+        <span className="text-base font-extrabold text-zinc-900 dark:text-zinc-100">{pct}%</span>
+        <span className="text-[10px] font-medium text-zinc-500">Goal</span>
       </div>
     </div>
   );
@@ -67,13 +67,13 @@ export function SevenDayBarChart({ data }) {
             tick={{ fill: '#71717a', fontSize: 10 }}
           />
           <Tooltip
-            cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+            cursor={{ fill: 'rgba(249,115,22,0.08)' }}
             contentStyle={{
-              backgroundColor: '#18181b',
-              borderColor: '#27272a',
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-color)',
               borderRadius: '10px',
               fontSize: '12px',
-              color: '#f4f4f5',
+              color: 'var(--text-primary)',
             }}
             formatter={(value, name) => [
               name === 'distanceKm' ? `${value} km` : `${value} mins`,
@@ -90,7 +90,7 @@ export function SevenDayBarChart({ data }) {
 export function PerformanceAreaChart({ data }) {
   if (!data || data.length < 2) {
     return (
-      <div className="h-40 flex items-center justify-center text-xs text-zinc-500 bg-zinc-950/60 rounded-xl border border-zinc-800/70 px-4 text-center">
+      <div className="h-40 flex items-center justify-center text-xs text-zinc-500 bg-zinc-100 dark:bg-zinc-950/60 rounded-xl border border-zinc-200 dark:border-zinc-800/70 px-4 text-center">
         Log at least 2 distance workouts (Walking, Running, Hiking, or Swimming) to unlock the trend curve.
       </div>
     );
@@ -102,11 +102,11 @@ export function PerformanceAreaChart({ data }) {
         <AreaChart data={data} margin={{ top: 10, right: 8, left: -24, bottom: 0 }}>
           <defs>
             <linearGradient id="distGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#10b981" stopOpacity={0.45} />
-              <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
+              <stop offset="5%" stopColor="#f97316" stopOpacity={0.45} />
+              <stop offset="95%" stopColor="#f97316" stopOpacity={0.0} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
           <XAxis
             dataKey="date"
             axisLine={false}
@@ -120,18 +120,18 @@ export function PerformanceAreaChart({ data }) {
           />
           <Tooltip
             contentStyle={{
-              backgroundColor: '#18181b',
-              borderColor: '#27272a',
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-color)',
               borderRadius: '10px',
               fontSize: '12px',
-              color: '#f4f4f5',
+              color: 'var(--text-primary)',
             }}
             formatter={(val) => [`${val} km`, 'Distance']}
           />
           <Area
             type="monotone"
             dataKey="distanceKm"
-            stroke="#10b981"
+            stroke="#f97316"
             strokeWidth={2.5}
             fillOpacity={1}
             fill="url(#distGrad)"
@@ -148,7 +148,7 @@ export function ActivityShareBar({ breakdown }) {
 
   return (
     <div className="space-y-2">
-      <div className="h-3 w-full rounded-full bg-zinc-800 overflow-hidden flex">
+      <div className="h-3 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden flex">
         {breakdown
           .filter((b) => b.durationMins > 0)
           .map((b) => {
@@ -166,11 +166,8 @@ export function ActivityShareBar({ breakdown }) {
         {breakdown
           .filter((b) => b.durationMins > 0)
           .map((b) => (
-            <div key={b.key} className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-              <span
-                className="w-2 h-2 rounded-full"
-                style={{ backgroundColor: b.hex }}
-              />
+            <div key={b.key} className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: b.hex }} />
               <span>{b.name}</span>
             </div>
           ))}
@@ -182,7 +179,7 @@ export function ActivityShareBar({ breakdown }) {
 export function GpsRoutePreview({ points }) {
   if (!points || points.length < 2) {
     return (
-      <div className="h-32 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-center text-xs text-zinc-500">
+      <div className="h-32 rounded-xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-xs text-zinc-500">
         No GPS coordinates recorded for this session
       </div>
     );
@@ -212,7 +209,7 @@ export function GpsRoutePreview({ points }) {
   const end = coords[coords.length - 1].split(',');
 
   return (
-    <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-2">
+    <div className="rounded-xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 p-2">
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-36">
         <polyline
           fill="none"
@@ -228,7 +225,7 @@ export function GpsRoutePreview({ points }) {
       <div className="flex justify-between text-[10px] text-zinc-500 px-2 pb-1">
         <span>● Start</span>
         <span>{points.length} GPS points</span>
-        <span className="text-orange-400">● Finish</span>
+        <span className="text-orange-500">● Finish</span>
       </div>
     </div>
   );

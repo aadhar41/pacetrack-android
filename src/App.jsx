@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import {
   Home,
   Calendar,
@@ -73,6 +75,14 @@ export default function App() {
       root.classList.remove('dark');
     }
     localStorage.setItem('pacetrack_theme', theme);
+
+    if (Capacitor.isNativePlatform()) {
+      StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+      StatusBar.setStyle({ style: theme === 'dark' ? Style.Dark : Style.Light }).catch(() => {});
+      StatusBar.setBackgroundColor({
+        color: theme === 'dark' ? '#09090b' : '#f4f4f5',
+      }).catch(() => {});
+    }
   }, [theme]);
 
   const loadData = async () => {
@@ -259,9 +269,9 @@ export default function App() {
     'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl';
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col max-w-md mx-auto transition-colors">
-      {/* Top Bar with Theme Switch */}
-      <header className="px-4 py-3.5 border-b border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between sticky top-0 bg-zinc-50/90 dark:bg-zinc-950/90 backdrop-blur-md z-20">
+    <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col max-w-md mx-auto transition-colors">
+      {/* Top Bar with Safe Status Clearance */}
+      <header className="px-4 pt-4 pb-3 border-b border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between sticky top-0 bg-zinc-100/95 dark:bg-zinc-950/95 backdrop-blur-md z-20">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center">
             <Activity className="w-4 h-4 text-orange-500" />
@@ -609,7 +619,7 @@ function ActivityCard({ activity, gearList, onOpen, onDelete }) {
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-sm font-bold">{activity.title || meta.label}</span>
               {activity.tag && (
-                <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-500 dark:text-orange-300 font-semibold">
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-600 dark:text-orange-300 font-semibold">
                   {activity.tag}
                 </span>
               )}
