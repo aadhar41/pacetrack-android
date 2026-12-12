@@ -364,7 +364,8 @@ export default function YouProfileTab({
           ) : (
             activities.map((act) => {
               const distKm = act.distanceMeters ? act.distanceMeters / 1000 : 0;
-              const isCommute = act.tag === 'Commute' && distKm > 0;
+              const tagList = Array.isArray(act.tags) ? act.tags : act.tag ? [act.tag] : [];
+              const isCommute = tagList.includes('Commute') && distKm > 0;
               const carbonSavedKg = isCommute ? (distKm * 0.22).toFixed(2) : null;
 
               return (
@@ -390,10 +391,14 @@ export default function YouProfileTab({
                     <h4 className="text-sm font-bold">
                       {act.title || ACTIVITY_TYPES[act.type]?.label}
                     </h4>
-                    {act.tag && (
-                      <span className="inline-block mt-1 text-[10px] px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-300 font-semibold">
-                        {act.tag}
-                      </span>
+                    {tagList.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {tagList.map((t) => (
+                          <span key={t} className="text-[10px] px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-300 font-semibold">
+                            {t}
+                          </span>
+                        ))}
+                      </div>
                     )}
                   </div>
 

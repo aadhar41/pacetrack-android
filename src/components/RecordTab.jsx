@@ -64,7 +64,7 @@ export default function RecordTab({
   const [durationSeconds, setDurationSeconds] = useState(0);
   const [distanceMeters, setDistanceMeters] = useState(0);
   const [paceOverrideSec, setPaceOverrideSec] = useState(null);
-  const [activityTag, setActivityTag] = useState(null);
+  const [activityTags, setActivityTags] = useState([]);
   const [perceivedEffort, setPerceivedEffort] = useState(null);
   const [targetMuscles, setTargetMuscles] = useState([]);
   const [privateNotes, setPrivateNotes] = useState('');
@@ -109,48 +109,63 @@ export default function RecordTab({
     }
   };
 
+  const appendGpsPosition = (position) => {
+    if (!position) return;
+    const { latitude, longitude, altitude, accuracy } = position.coords;
+    if (accuracy && accuracy > 65) return; // Accept initial cell/Wi-Fi lock, filter extreme drift
+    setGpsError('');
+
+    setGpsPoints((prev) => {
+      if (prev.length > 0) {
+        const last = prev[prev.length - 1];
+        const delta = calculateHaversineMeters(last.lat, last.lng, latitude, longitude);
+        if (delta >= 2) {
+          setLiveDistanceMeters((d) => d + delta);
+        }
+      }
+      return [
+        ...prev,
+        {
+          sequence: prev.length + 1,
+          lat: latitude,
+          lng: longitude,
+          altitude: altitude ?? null,
+          accuracy: accuracy ?? null,
+          timestamp: position.timestamp || Date.now(),
+        },
+      ];
+    });
+  };
+
   const startLiveTracking = async () => {
     setGpsError('');
     try {
       const perm = await Geolocation.requestPermissions();
       if (perm.location !== 'granted') {
-        setGpsError('Location permission denied. Use Manual Activity or enable GPS in Settings.');
+        setGpsError('Location permission denied. Enable Precise Location in Android Settings or use Manual Activity.');
         return;
       }
 
       setTrackingStatus('recording');
+
+      // Step 1: Fast initial fix (allows cached/network position while GPS satellites lock)
+      Geolocation.getCurrentPosition({
+        enableHighAccuracy: false,
+        timeout: 15000,
+        maximumAge: 30000,
+      })
+        .then(appendGpsPosition)
+        .catch(() => {});
+
+      // Step 2: Continuous high-accuracy stream with 30s timeout
       watchIdRef.current = await Geolocation.watchPosition(
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+        { enableHighAccuracy: true, timeout: 30000, maximumAge: 5000 },
         (position, err) => {
           if (err) {
-            setGpsError(err.message);
+            setGpsError(`Waiting for GPS signal (${err.message}). Move outdoors or near a window.`);
             return;
           }
-          if (!position) return;
-
-          const { latitude, longitude, altitude, accuracy } = position.coords;
-          if (accuracy > 35) return;
-
-          setGpsPoints((prev) => {
-            if (prev.length > 0) {
-              const last = prev[prev.length - 1];
-              const delta = calculateHaversineMeters(last.lat, last.lng, latitude, longitude);
-              if (delta >= 2) {
-                setLiveDistanceMeters((d) => d + delta);
-              }
-            }
-            return [
-              ...prev,
-              {
-                sequence: prev.length + 1,
-                lat: latitude,
-                lng: longitude,
-                altitude: altitude ?? null,
-                accuracy,
-                timestamp: position.timestamp,
-              },
-            ];
-          });
+          appendGpsPosition(position);
         }
       );
     } catch (e) {
@@ -186,9 +201,9 @@ export default function RecordTab({
         steps: null,
         elevationGainMeters: null,
         calories: null,
-        tag: activityTag,
+        tags: activityTags, tag: activityTags[0] || null,
         perceivedEffort,
-        targetMuscles,
+        targetMuscles: selectedType === 'physiotherapy' ? targetMuscles : [],
         gearId: selectedGearId || null,
         visibility,
         hiddenDetails,
@@ -240,7 +255,7 @@ export default function RecordTab({
     setDurationSeconds(0);
     setDistanceMeters(0);
     setPaceOverrideSec(null);
-    setActivityTag(null);
+    setActivityTags([]);
     setPerceivedEffort(null);
     setTargetMuscles([]);
     setPrivateNotes('');
@@ -300,9 +315,9 @@ export default function RecordTab({
       steps: manualSteps !== '' ? parseInt(manualSteps, 10) : null,
       elevationGainMeters: manualElevation !== '' ? Math.round(Number(manualElevation)) : null,
       calories: manualCalories !== '' ? Math.round(Number(manualCalories)) : null,
-      tag: activityTag,
+      tags: activityTags, tag: activityTags[0] || null,
       perceivedEffort,
-      targetMuscles,
+      targetMuscles: selectedType === 'physiotherapy' ? targetMuscles : [],
       gearId: selectedGearId || null,
       visibility,
       hiddenDetails,
@@ -455,7 +470,11 @@ export default function RecordTab({
           <div className="relative">
             <select
               value={selectedType}
-              onChange={(e) => setSelectedType(e.target.value)}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                setSelectedType(nextType);
+                if (nextType !== 'physiotherapy') setTargetMuscles([]);
+              }}
               className={`w-full appearance-none ${cardClass} px-3.5 py-3 text-sm font-medium`}
             >
               {Object.entries(ACTIVITY_TYPES).map(([key, meta]) => (
@@ -468,21 +487,23 @@ export default function RecordTab({
           </div>
 
           {/* Side-by-side Add Muscle Groups & Add Photos Cards */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => setActivePicker('muscles')}
-              className="border border-orange-500/60 bg-white dark:bg-zinc-900/60 hover:bg-orange-500/5 rounded-2xl p-4 flex flex-col items-center justify-center gap-1.5 text-orange-500 transition min-h-[108px]"
-            >
-              <Dumbbell className="w-6 h-6" />
-              <span className="text-xs font-bold text-center">
-                {targetMuscles.length > 0
-                  ? `${targetMuscles.length} Muscle(s)`
-                  : 'Add muscle groups'}
-              </span>
-            </button>
+          <div className={selectedType === 'physiotherapy' ? "grid grid-cols-2 gap-2.5" : "block"}>
+            {selectedType === 'physiotherapy' && (
+              <button
+                type="button"
+                onClick={() => setActivePicker('muscles')}
+                className="border border-orange-500/60 bg-white dark:bg-zinc-900/60 hover:bg-orange-500/5 rounded-2xl p-4 flex flex-col items-center justify-center gap-1.5 text-orange-500 transition min-h-[108px]"
+              >
+                <Dumbbell className="w-6 h-6" />
+                <span className="text-xs font-bold text-center">
+                  {targetMuscles.length > 0
+                    ? `${targetMuscles.length} Muscle(s)`
+                    : 'Add muscle groups'}
+                </span>
+              </button>
+            )}
 
-            <label className="border-2 border-dashed border-orange-500/40 bg-white dark:bg-zinc-900/60 hover:bg-orange-500/5 rounded-2xl p-4 flex flex-col items-center justify-center gap-1.5 text-orange-500 cursor-pointer transition min-h-[108px]">
+            <label className="w-full border-2 border-dashed border-orange-500/40 bg-white dark:bg-zinc-900/60 hover:bg-orange-500/5 rounded-2xl p-4 flex flex-col items-center justify-center gap-1.5 text-orange-500 cursor-pointer transition min-h-[108px]">
               <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
               {photoDataUrl ? (
                 <img
@@ -671,7 +692,7 @@ export default function RecordTab({
             >
               <div className="flex items-center gap-2.5">
                 <Tag className="w-4 h-4 text-zinc-400" />
-                <span>{activityTag || 'Activity Tag'}</span>
+                <span>{activityTags.length > 0 ? activityTags.join(', ') : 'Activity Tags'}</span>
               </div>
               <ChevronDown className="w-4 h-4 text-zinc-400" />
             </button>
@@ -847,8 +868,8 @@ export default function RecordTab({
       )}
       {activePicker === 'tag' && (
         <TagPickerModal
-          selectedTag={activityTag}
-          onConfirm={setActivityTag}
+          selectedTags={activityTags}
+          onConfirm={setActivityTags}
           onClose={() => setActivePicker(null)}
         />
       )}

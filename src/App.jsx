@@ -302,7 +302,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 p-4 pb-28 overflow-y-auto space-y-5">
+      <main className="flex-1 p-4 pb-36 overflow-y-auto space-y-5">
         {activeTab === 'home' && (
           <>
             <div className="bg-gradient-to-br from-white via-white to-orange-50 dark:from-zinc-900 dark:via-zinc-900 dark:to-orange-950/25 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 flex items-center justify-between gap-4">
@@ -618,11 +618,11 @@ function ActivityCard({ activity, gearList, onOpen, onDelete }) {
           <div>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-sm font-bold">{activity.title || meta.label}</span>
-              {activity.tag && (
-                <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-600 dark:text-orange-300 font-semibold">
-                  {activity.tag}
+              {(Array.isArray(activity.tags) ? activity.tags : activity.tag ? [activity.tag] : []).map((t) => (
+                <span key={t} className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-600 dark:text-orange-300 font-semibold">
+                  {t}
                 </span>
-              )}
+              ))}
             </div>
             <p className="text-[11px] text-zinc-500">
               {meta.label} • {activity.activityDate}

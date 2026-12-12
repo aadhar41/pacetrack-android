@@ -8,7 +8,8 @@ export default function ActivityDetailModal({ activity, gpsPoints, onClose, onDe
   if (!activity) return null;
 
   const distKm = activity.distanceMeters ? activity.distanceMeters / 1000 : 0;
-  const isCommute = activity.tag === 'Commute' && distKm > 0;
+  const tagList = Array.isArray(activity.tags) ? activity.tags : activity.tag ? [activity.tag] : [];
+  const isCommute = tagList.includes('Commute') && distKm > 0;
   const carbonSavedKg = isCommute ? (distKm * 0.22).toFixed(2) : null;
 
   const boxClass =
@@ -26,11 +27,11 @@ export default function ActivityDetailModal({ activity, gpsPoints, onClose, onDe
               <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
                 {activity.source}
               </span>
-              {activity.tag && (
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-600 dark:text-orange-300 font-semibold">
-                  {activity.tag}
+              {tagList.map((t) => (
+                <span key={t} className="text-[10px] px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-600 dark:text-orange-300 font-semibold">
+                  {t}
                 </span>
-              )}
+              ))}
             </div>
             <p className="text-xs text-zinc-500 mt-0.5">
               {ACTIVITY_TYPES[activity.type]?.label} • {activity.activityDate}
