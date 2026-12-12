@@ -17,6 +17,7 @@ import {
   EyeOff,
   RotateCcw,
   Dumbbell,
+  X,
 } from 'lucide-react';
 import { db, ACTIVITY_TYPES } from '../db/database';
 import {
@@ -35,6 +36,13 @@ import {
 } from './ActivityPickers';
 import MusclePickerModal from './MusclePickerModal';
 
+function normalizePhotos(act) {
+  if (!act) return [];
+  if (Array.isArray(act.photos) && act.photos.length > 0) return act.photos;
+  if (act.photoDataUrl) return [act.photoDataUrl];
+  return [];
+}
+
 export default function RecordTab({
   selectedType,
   setSelectedType,
@@ -43,6 +51,8 @@ export default function RecordTab({
   gearList,
   selectedGearId,
   setSelectedGearId,
+  editingActivity,
+  onCancelEdit,
   onSaved,
 }) {
   const [trackingStatus, setTrackingStatus] = useState('idle');
@@ -55,7 +65,7 @@ export default function RecordTab({
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [photoDataUrl, setPhotoDataUrl] = useState(null);
+  const [photos, setPhotos] = useState([]);
   const [manualDate, setManualDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [startTime, setStartTime] = useState(() => {
     const now = new Date();
@@ -91,6 +101,81 @@ export default function RecordTab({
     return () => stopNativeWatch();
   }, []);
 
+  // Populate form when editingActivity is set
+  useEffect(() => {
+    if (!editingActivity) return;
+    setRecordMode('manual');
+    setSelectedType(editingActivity.type || 'walking');
+    setTitle(editingActivity.title || '');
+    setDescription(editingActivity.description || '');
+    setPhotos(normalizePhotos(editingActivity));
+    setManualDate(editingActivity.activityDate || new Date().toISOString().split('T')[0]);
+    setStartTime(editingActivity.startTime || '08:00');
+    setDurationSeconds(editingActivity.durationSeconds || 0);
+    setDistanceMeters(editingActivity.distanceMeters || 0);
+
+    const autoPace = computeDerivedMetrics(
+      editingActivity.distanceMeters,
+      editingActivity.durationSeconds
+    ).paceSecondsPerKm;
+    if (
+      editingActivity.paceSecondsPerKm &&
+      editingActivity.paceSecondsPerKm !== autoPace
+    ) {
+      setPaceOverrideSec(editingActivity.paceSecondsPerKm);
+    } else {
+      setPaceOverrideSec(null);
+    }
+
+    const existingTags = Array.isArray(editingActivity.tags)
+      ? editingActivity.tags
+      : editingActivity.tag
+      ? [editingActivity.tag]
+      : [];
+    setActivityTags(existingTags);
+    setPerceivedEffort(editingActivity.perceivedEffort ?? null);
+    setTargetMuscles(
+      editingActivity.type === 'physiotherapy' && Array.isArray(editingActivity.targetMuscles)
+        ? editingActivity.targetMuscles
+        : []
+    );
+    setPrivateNotes(editingActivity.notes || '');
+    if (editingActivity.gearId !== undefined) {
+      setSelectedGearId(editingActivity.gearId || '');
+    }
+    setVisibility(editingActivity.visibility || 'Everyone');
+    setHiddenDetails(editingActivity.hiddenDetails || 'None');
+    setMuteActivity(Boolean(editingActivity.muteActivity));
+
+    setManualSteps(
+      editingActivity.steps !== null && editingActivity.steps !== undefined
+        ? String(editingActivity.steps)
+        : ''
+    );
+    setManualElevation(
+      editingActivity.elevationGainMeters !== null &&
+        editingActivity.elevationGainMeters !== undefined
+        ? String(editingActivity.elevationGainMeters)
+        : ''
+    );
+    setManualCalories(
+      editingActivity.calories !== null && editingActivity.calories !== undefined
+        ? String(editingActivity.calories)
+        : ''
+    );
+
+    const d = editingActivity.details || {};
+    setPhysioFocus(d.focus || '');
+    setPhysioExercises(d.exercises || '');
+    setSwimPoolLength(d.poolLengthMeters ? String(d.poolLengthMeters) : '25');
+    setSwimLaps(d.laps ? String(d.laps) : '');
+    setSwimStroke(d.stroke || 'Freestyle');
+    setStairFloors(d.floors ? String(d.floors) : '');
+    setStairResistance(d.resistance ? String(d.resistance) : '');
+    setHikeTrail(d.trail || '');
+    setHikeDifficulty(d.difficulty || 'Moderate');
+  }, [editingActivity]);
+
   useEffect(() => {
     if (trackingStatus === 'recording') {
       timerRef.current = setInterval(() => {
@@ -112,7 +197,7 @@ export default function RecordTab({
   const appendGpsPosition = (position) => {
     if (!position) return;
     const { latitude, longitude, altitude, accuracy } = position.coords;
-    if (accuracy && accuracy > 65) return; // Accept initial cell/Wi-Fi lock, filter extreme drift
+    if (accuracy && accuracy > 65) return;
     setGpsError('');
 
     setGpsPoints((prev) => {
@@ -142,13 +227,14 @@ export default function RecordTab({
     try {
       const perm = await Geolocation.requestPermissions();
       if (perm.location !== 'granted') {
-        setGpsError('Location permission denied. Enable Precise Location in Android Settings or use Manual Activity.');
+        setGpsError(
+          'Location permission denied. Enable Precise Location in Android Settings or use Manual Activity.'
+        );
         return;
       }
 
       setTrackingStatus('recording');
 
-      // Step 1: Fast initial fix (allows cached/network position while GPS satellites lock)
       Geolocation.getCurrentPosition({
         enableHighAccuracy: false,
         timeout: 15000,
@@ -157,12 +243,13 @@ export default function RecordTab({
         .then(appendGpsPosition)
         .catch(() => {});
 
-      // Step 2: Continuous high-accuracy stream with 30s timeout
       watchIdRef.current = await Geolocation.watchPosition(
         { enableHighAccuracy: true, timeout: 30000, maximumAge: 5000 },
         (position, err) => {
           if (err) {
-            setGpsError(`Waiting for GPS signal (${err.message}). Move outdoors or near a window.`);
+            setGpsError(
+              `Waiting for GPS signal (${err.message}). Move outdoors or near a window.`
+            );
             return;
           }
           appendGpsPosition(position);
@@ -201,14 +288,16 @@ export default function RecordTab({
         steps: null,
         elevationGainMeters: null,
         calories: null,
-        tags: activityTags, tag: activityTags[0] || null,
+        tags: activityTags,
+        tag: activityTags[0] || null,
         perceivedEffort,
-        targetMuscles: selectedType === 'physiotherapy' ? targetMuscles : [],
+        targetMuscles: [],
         gearId: selectedGearId || null,
         visibility,
         hiddenDetails,
         muteActivity,
-        photoDataUrl,
+        photos,
+        photoDataUrl: photos[0] || null,
         details: { gpsPointCount: gpsPoints.length },
         notes: privateNotes.trim() || null,
         createdAt: Date.now(),
@@ -227,31 +316,46 @@ export default function RecordTab({
     await onSaved();
   };
 
-  const handlePhotoUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const maxW = 800;
-        const scale = Math.min(1, maxW / img.width);
-        canvas.width = img.width * scale;
-        canvas.height = img.height * scale;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        setPhotoDataUrl(canvas.toDataURL('image/jpeg', 0.75));
+  const compressImageFile = (file) =>
+    new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const maxW = 800;
+          const scale = Math.min(1, maxW / img.width);
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.75));
+        };
+        img.onerror = () => resolve(null);
+        img.src = reader.result;
       };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
+
+  const handleMultiplePhotosUpload = async (e) => {
+    const fileList = Array.from(e.target.files || []);
+    if (fileList.length === 0) return;
+
+    const compressedList = await Promise.all(fileList.map(compressImageFile));
+    const valid = compressedList.filter(Boolean);
+    setPhotos((prev) => [...prev, ...valid]);
+    e.target.value = '';
+  };
+
+  const removePhotoAt = (idx) => {
+    setPhotos((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const resetManualForm = () => {
     setTitle('');
     setDescription('');
-    setPhotoDataUrl(null);
+    setPhotos([]);
     setDurationSeconds(0);
     setDistanceMeters(0);
     setPaceOverrideSec(null);
@@ -269,6 +373,9 @@ export default function RecordTab({
     setStairResistance('');
     setHikeTrail('');
     setMuteActivity(false);
+    if (editingActivity && onCancelEdit) {
+      onCancelEdit();
+    }
   };
 
   const handleSaveManual = async (e) => {
@@ -283,29 +390,26 @@ export default function RecordTab({
     const derived = computeDerivedMetrics(finalDistanceMeters, durationSeconds);
     const finalPace = paceOverrideSec !== null ? paceOverrideSec : derived.paceSecondsPerKm;
 
-    const details = {};
+    const details = editingActivity?.details ? { ...editingActivity.details } : {};
     if (selectedType === 'physiotherapy') {
-      if (physioFocus) details.focus = physioFocus;
-      if (physioExercises) details.exercises = physioExercises;
+      details.focus = physioFocus || null;
+      details.exercises = physioExercises || null;
     } else if (selectedType === 'swimming') {
-      if (swimPoolLength) details.poolLengthMeters = Number(swimPoolLength);
-      if (swimLaps) details.laps = Number(swimLaps);
+      details.poolLengthMeters = swimPoolLength ? Number(swimPoolLength) : null;
+      details.laps = swimLaps ? Number(swimLaps) : null;
       details.stroke = swimStroke;
     } else if (selectedType === 'stair_stepper') {
-      if (stairFloors) details.floors = Number(stairFloors);
-      if (stairResistance) details.resistance = Number(stairResistance);
+      details.floors = stairFloors ? Number(stairFloors) : null;
+      details.resistance = stairResistance ? Number(stairResistance) : null;
     } else if (selectedType === 'hiking') {
-      if (hikeTrail) details.trail = hikeTrail;
+      details.trail = hikeTrail || null;
       details.difficulty = hikeDifficulty;
     }
 
-    await db.activities.add({
-      uuid: crypto.randomUUID(),
+    const payload = {
       title: title.trim() || `${ACTIVITY_TYPES[selectedType]?.label} Workout`,
       description: description.trim() || null,
       type: selectedType,
-      source: 'manual',
-      status: 'completed',
       activityDate: manualDate,
       startTime,
       durationSeconds,
@@ -315,18 +419,34 @@ export default function RecordTab({
       steps: manualSteps !== '' ? parseInt(manualSteps, 10) : null,
       elevationGainMeters: manualElevation !== '' ? Math.round(Number(manualElevation)) : null,
       calories: manualCalories !== '' ? Math.round(Number(manualCalories)) : null,
-      tags: activityTags, tag: activityTags[0] || null,
+      tags: activityTags,
+      tag: activityTags[0] || null,
       perceivedEffort,
       targetMuscles: selectedType === 'physiotherapy' ? targetMuscles : [],
       gearId: selectedGearId || null,
       visibility,
       hiddenDetails,
       muteActivity,
-      photoDataUrl,
+      photos,
+      photoDataUrl: photos[0] || null,
       details,
       notes: privateNotes.trim() || null,
-      createdAt: Date.now(),
-    });
+    };
+
+    if (editingActivity?.id) {
+      await db.activities.update(editingActivity.id, {
+        ...payload,
+        updatedAt: Date.now(),
+      });
+    } else {
+      await db.activities.add({
+        ...payload,
+        uuid: crypto.randomUUID(),
+        source: 'manual',
+        status: 'completed',
+        createdAt: Date.now(),
+      });
+    }
 
     resetManualForm();
     await onSaved();
@@ -345,33 +465,51 @@ export default function RecordTab({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-1.5 bg-zinc-200/70 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200 dark:border-zinc-800">
-        <button
-          type="button"
-          onClick={() => setRecordMode('manual')}
-          className={`py-2 rounded-lg text-xs font-semibold transition ${
-            recordMode === 'manual'
-              ? 'bg-orange-500 text-white dark:text-zinc-950'
-              : 'text-zinc-600 dark:text-zinc-400'
-          }`}
-        >
-          Manual Activity
-        </button>
-        <button
-          type="button"
-          disabled={!ACTIVITY_TYPES[selectedType].supportsGps}
-          onClick={() => setRecordMode('live')}
-          className={`py-2 rounded-lg text-xs font-semibold transition ${
-            recordMode === 'live'
-              ? 'bg-orange-500 text-white dark:text-zinc-950'
-              : 'text-zinc-600 dark:text-zinc-400 disabled:opacity-35'
-          }`}
-        >
-          GPS Recorder
-        </button>
-      </div>
+      {editingActivity ? (
+        <div className="flex items-center justify-between bg-orange-500/15 border border-orange-500/40 rounded-xl px-3.5 py-2.5">
+          <div>
+            <p className="text-xs font-bold text-orange-500">Editing Session</p>
+            <p className="text-[11px] text-zinc-500">
+              Source: {editingActivity.source.toUpperCase()} • {editingActivity.activityDate}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={resetManualForm}
+            className="text-xs font-bold px-3 py-1.5 rounded-full bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700"
+          >
+            Cancel Edit
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-1.5 bg-zinc-200/70 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200 dark:border-zinc-800">
+          <button
+            type="button"
+            onClick={() => setRecordMode('manual')}
+            className={`py-2 rounded-lg text-xs font-semibold transition ${
+              recordMode === 'manual'
+                ? 'bg-orange-500 text-white dark:text-zinc-950'
+                : 'text-zinc-600 dark:text-zinc-400'
+            }`}
+          >
+            Manual Activity
+          </button>
+          <button
+            type="button"
+            disabled={!ACTIVITY_TYPES[selectedType].supportsGps}
+            onClick={() => setRecordMode('live')}
+            className={`py-2 rounded-lg text-xs font-semibold transition ${
+              recordMode === 'live'
+                ? 'bg-orange-500 text-white dark:text-zinc-950'
+                : 'text-zinc-600 dark:text-zinc-400 disabled:opacity-35'
+            }`}
+          >
+            GPS Recorder
+          </button>
+        </div>
+      )}
 
-      {recordMode === 'live' && ACTIVITY_TYPES[selectedType].supportsGps ? (
+      {recordMode === 'live' && ACTIVITY_TYPES[selectedType].supportsGps && !editingActivity ? (
         <div className={`${cardClass} rounded-2xl p-5 text-center space-y-5`}>
           {gpsError && (
             <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-500 dark:text-red-300">
@@ -486,8 +624,8 @@ export default function RecordTab({
             <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3.5 top-3.5 pointer-events-none" />
           </div>
 
-          {/* Side-by-side Add Muscle Groups & Add Photos Cards */}
-          <div className={selectedType === 'physiotherapy' ? "grid grid-cols-2 gap-2.5" : "block"}>
+          {/* Muscle Groups (Physiotherapy Only) + Multiple Photos Upload */}
+          <div className={selectedType === 'physiotherapy' ? 'grid grid-cols-2 gap-2.5' : 'block'}>
             {selectedType === 'physiotherapy' && (
               <button
                 type="button"
@@ -504,21 +642,41 @@ export default function RecordTab({
             )}
 
             <label className="w-full border-2 border-dashed border-orange-500/40 bg-white dark:bg-zinc-900/60 hover:bg-orange-500/5 rounded-2xl p-4 flex flex-col items-center justify-center gap-1.5 text-orange-500 cursor-pointer transition min-h-[108px]">
-              <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
-              {photoDataUrl ? (
-                <img
-                  src={photoDataUrl}
-                  alt="Preview"
-                  className="h-16 w-full object-cover rounded-xl"
-                />
-              ) : (
-                <>
-                  <ImagePlus className="w-6 h-6" />
-                  <span className="text-xs font-bold text-center">Add Photos</span>
-                </>
-              )}
+              <input
+                type="file"
+                multiple
+                accept="image/*"
+                onChange={handleMultiplePhotosUpload}
+                className="hidden"
+              />
+              <ImagePlus className="w-6 h-6" />
+              <span className="text-xs font-bold text-center">
+                {photos.length > 0 ? `Add More Photos (${photos.length})` : 'Add Photos'}
+              </span>
             </label>
           </div>
+
+          {/* Multiple Uploaded Photos Preview Strip */}
+          {photos.length > 0 && (
+            <div className="grid grid-cols-3 gap-2">
+              {photos.map((src, idx) => (
+                <div
+                  key={idx}
+                  className="relative aspect-square rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800"
+                >
+                  <img src={src} alt={`Upload ${idx + 1}`} className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => removePhotoAt(idx)}
+                    className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center"
+                    aria-label="Remove photo"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* ACTIVITY STATS */}
           <div className="space-y-2.5 pt-1">
@@ -826,7 +984,8 @@ export default function RecordTab({
               onClick={resetManualForm}
               className="w-full py-3 rounded-full border border-red-500/60 text-red-500 dark:text-red-400 font-bold text-sm flex items-center justify-center gap-1.5"
             >
-              <RotateCcw className="w-4 h-4" /> Discard activity
+              <RotateCcw className="w-4 h-4" />
+              {editingActivity ? 'Cancel edit' : 'Discard activity'}
             </button>
 
             <button
@@ -838,7 +997,8 @@ export default function RecordTab({
                   : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 cursor-not-allowed'
               }`}
             >
-              <CheckCircle2 className="w-4 h-4" /> Save Activity
+              <CheckCircle2 className="w-4 h-4" />
+              {editingActivity ? 'Update Activity' : 'Save Activity'}
             </button>
           </div>
         </form>

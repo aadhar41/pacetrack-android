@@ -21,6 +21,8 @@ import {
   Layers,
   Sun,
   Moon,
+  Edit3,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { db, ACTIVITY_TYPES } from './db/database';
 import { formatDuration, formatPace } from './domain/metrics';
@@ -61,6 +63,7 @@ export default function App() {
 
   const [selectedActivity, setSelectedActivity] = useState(null);
   const [selectedActivityPoints, setSelectedActivityPoints] = useState([]);
+  const [editingActivity, setEditingActivity] = useState(null);
 
   const [recordMode, setRecordMode] = useState('manual');
   const [selectedType, setSelectedType] = useState('walking');
@@ -99,6 +102,12 @@ export default function App() {
   useEffect(() => {
     loadData();
   }, []);
+
+  const startEditingActivity = (activity) => {
+    setSelectedActivity(null);
+    setEditingActivity(activity);
+    setActiveTab('record');
+  };
 
   const openActivityDetail = async (activity) => {
     setSelectedActivity(activity);
@@ -388,6 +397,7 @@ export default function App() {
                       activity={act}
                       gearList={gearList}
                       onOpen={() => openActivityDetail(act)}
+                      onEdit={() => startEditingActivity(act)}
                       onDelete={deleteActivity}
                     />
                   ))}
@@ -437,6 +447,7 @@ export default function App() {
                     activity={act}
                     gearList={gearList}
                     onOpen={() => openActivityDetail(act)}
+                    onEdit={() => startEditingActivity(act)}
                     onDelete={deleteActivity}
                   />
                 ))}
@@ -454,7 +465,10 @@ export default function App() {
             gearList={gearList}
             selectedGearId={selectedGearId}
             setSelectedGearId={setSelectedGearId}
+            editingActivity={editingActivity}
+            onCancelEdit={() => setEditingActivity(null)}
             onSaved={async () => {
+              setEditingActivity(null);
               await loadData();
               setActiveTab('log');
             }}
@@ -551,6 +565,7 @@ export default function App() {
         activity={selectedActivity}
         gpsPoints={selectedActivityPoints}
         onClose={() => setSelectedActivity(null)}
+        onEdit={startEditingActivity}
         onDelete={deleteActivity}
       />
 
@@ -600,7 +615,7 @@ export default function App() {
   );
 }
 
-function ActivityCard({ activity, gearList, onOpen, onDelete }) {
+function ActivityCard({ activity, gearList, onOpen, onEdit, onDelete }) {
   const meta = ACTIVITY_TYPES[activity.type] || ACTIVITY_TYPES.walking;
   const Icon = ACTIVITY_ICONS[activity.type] || Activity;
   const gearItem = gearList.find((g) => g.uuid === activity.gearId);
@@ -630,16 +645,28 @@ function ActivityCard({ activity, gearList, onOpen, onDelete }) {
             </p>
           </div>
         </div>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(activity);
-          }}
-          className="text-zinc-400 dark:text-zinc-600 hover:text-red-500 p-1"
-          aria-label="Delete workout"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit();
+            }}
+            className="text-zinc-400 dark:text-zinc-500 hover:text-orange-500 p-1"
+            aria-label="Edit workout"
+          >
+            <Edit3 className="w-4 h-4" />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(activity);
+            }}
+            className="text-zinc-400 dark:text-zinc-500 hover:text-red-500 p-1"
+            aria-label="Delete workout"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800/70 text-xs">

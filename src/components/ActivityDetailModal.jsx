@@ -1,16 +1,27 @@
 import React from 'react';
-import { Trash2, X, Leaf } from 'lucide-react';
+import { Trash2, X, Leaf, Edit3 } from 'lucide-react';
 import { ACTIVITY_TYPES } from '../db/database';
 import { formatDuration, formatPace } from '../domain/metrics';
 import { GpsRoutePreview } from './Visuals';
 
-export default function ActivityDetailModal({ activity, gpsPoints, onClose, onDelete }) {
+export default function ActivityDetailModal({ activity, gpsPoints, onClose, onEdit, onDelete }) {
   if (!activity) return null;
 
   const distKm = activity.distanceMeters ? activity.distanceMeters / 1000 : 0;
-  const tagList = Array.isArray(activity.tags) ? activity.tags : activity.tag ? [activity.tag] : [];
+  const tagList = Array.isArray(activity.tags)
+    ? activity.tags
+    : activity.tag
+    ? [activity.tag]
+    : [];
   const isCommute = tagList.includes('Commute') && distKm > 0;
   const carbonSavedKg = isCommute ? (distKm * 0.22).toFixed(2) : null;
+
+  const photoList =
+    Array.isArray(activity.photos) && activity.photos.length > 0
+      ? activity.photos
+      : activity.photoDataUrl
+      ? [activity.photoDataUrl]
+      : [];
 
   const boxClass =
     'bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800/80 rounded-xl p-2.5';
@@ -28,7 +39,10 @@ export default function ActivityDetailModal({ activity, gpsPoints, onClose, onDe
                 {activity.source}
               </span>
               {tagList.map((t) => (
-                <span key={t} className="text-[10px] px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-600 dark:text-orange-300 font-semibold">
+                <span
+                  key={t}
+                  className="text-[10px] px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-600 dark:text-orange-300 font-semibold"
+                >
                   {t}
                 </span>
               ))}
@@ -51,12 +65,25 @@ export default function ActivityDetailModal({ activity, gpsPoints, onClose, onDe
           <p className="text-xs text-zinc-600 dark:text-zinc-300">{activity.description}</p>
         )}
 
-        {activity.photoDataUrl && (
+        {photoList.length === 1 && (
           <img
-            src={activity.photoDataUrl}
+            src={photoList[0]}
             alt="Workout"
             className="w-full max-h-48 object-cover rounded-2xl border border-zinc-200 dark:border-zinc-800"
           />
+        )}
+
+        {photoList.length > 1 && (
+          <div className="grid grid-cols-2 gap-2">
+            {photoList.map((src, i) => (
+              <img
+                key={i}
+                src={src}
+                alt={`Workout ${i + 1}`}
+                className="w-full h-36 object-cover rounded-2xl border border-zinc-200 dark:border-zinc-800"
+              />
+            ))}
+          </div>
         )}
 
         {activity.source === 'gps' && <GpsRoutePreview points={gpsPoints} />}
@@ -150,13 +177,22 @@ export default function ActivityDetailModal({ activity, gpsPoints, onClose, onDe
           <p className={`${boxClass} p-3 text-xs italic`}>🔒 "{activity.notes}"</p>
         )}
 
-        <button
-          type="button"
-          onClick={() => onDelete(activity)}
-          className="w-full py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 text-xs font-semibold flex items-center justify-center gap-1.5"
-        >
-          <Trash2 className="w-3.5 h-3.5" /> Delete Workout
-        </button>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => onEdit(activity)}
+            className="py-2.5 rounded-xl bg-orange-500/15 border border-orange-500/40 text-orange-600 dark:text-orange-400 text-xs font-bold flex items-center justify-center gap-1.5"
+          >
+            <Edit3 className="w-3.5 h-3.5" /> Edit Session
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(activity)}
+            className="py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 text-xs font-bold flex items-center justify-center gap-1.5"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Delete
+          </button>
+        </div>
       </div>
     </div>
   );

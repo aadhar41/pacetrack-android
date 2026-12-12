@@ -109,7 +109,10 @@ export default function YouProfileTab({
     .reduce((sum, a) => sum + (a.elevationGainMeters || 0), 0);
 
   const distanceTrend = buildDistanceTrendSeries(activities);
-  const photosOnly = activities.filter((a) => a.photoDataUrl);
+  const photoTiles = activities.flatMap((a) => {
+    const list = Array.isArray(a.photos) && a.photos.length > 0 ? a.photos : a.photoDataUrl ? [a.photoDataUrl] : [];
+    return list.map((src, idx) => ({ activity: a, src, key: `${a.id}_${idx}` }));
+  });
   const gpsRoutesCount = activities.filter((a) => a.source === 'gps').length;
 
   const activeDaysThisMonth = new Set(
@@ -446,22 +449,22 @@ export default function YouProfileTab({
       {/* SUB-TAB 3: GALLERY */}
       {subTab === 'gallery' && (
         <div>
-          {photosOnly.length === 0 ? (
+          {photoTiles.length === 0 ? (
             <div className={`${cardClass} p-8 text-center text-xs text-zinc-500`}>
               No workout photos attached yet. Add photos when saving a Manual Activity.
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-1.5">
-              {photosOnly.map((act) => (
+              {photoTiles.map((tile) => (
                 <button
-                  key={act.id}
+                  key={tile.key}
                   type="button"
-                  onClick={() => onOpenActivity(act)}
+                  onClick={() => onOpenActivity(tile.activity)}
                   className="aspect-square rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800"
                 >
                   <img
-                    src={act.photoDataUrl}
-                    alt={act.title || 'Workout'}
+                    src={tile.src}
+                    alt={tile.activity.title || 'Workout'}
                     className="w-full h-full object-cover"
                   />
                 </button>
