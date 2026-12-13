@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Geolocation } from '@capacitor/geolocation';
+import { KeepAwake } from '@capacitor-community/keep-awake';
 import {
   Play,
   Pause,
@@ -21,7 +22,7 @@ import {
 } from 'lucide-react';
 import { db, ACTIVITY_TYPES } from '../db/database';
 import {
-  calculateHaversineMeters,
+  evaluateGpsStep,
   computeDerivedMetrics,
   formatDuration,
   formatPace,
@@ -60,6 +61,7 @@ export default function RecordTab({
   const [liveDistanceMeters, setLiveDistanceMeters] = useState(0);
   const [gpsPoints, setGpsPoints] = useState([]);
   const [gpsError, setGpsError] = useState('');
+  const [currentAccuracy, setCurrentAccuracy] = useState(null);
   const watchIdRef = useRef(null);
   const timerRef = useRef(null);
 
@@ -192,31 +194,39 @@ export default function RecordTab({
       await Geolocation.clearWatch({ id: watchIdRef.current });
       watchIdRef.current = null;
     }
+    KeepAwake.allowSleep().catch(() => {});
   };
 
   const appendGpsPosition = (position) => {
     if (!position) return;
     const { latitude, longitude, altitude, accuracy } = position.coords;
-    if (accuracy && accuracy > 65) return;
-    setGpsError('');
+    if (typeof accuracy === 'number') {
+      setCurrentAccuracy(Math.round(accuracy));
+    }
 
     setGpsPoints((prev) => {
-      if (prev.length > 0) {
-        const last = prev[prev.length - 1];
-        const delta = calculateHaversineMeters(last.lat, last.lng, latitude, longitude);
-        if (delta >= 2) {
-          setLiveDistanceMeters((d) => d + delta);
-        }
+      const last = prev.length > 0 ? prev[prev.length - 1] : null;
+      const ts = position.timestamp || Date.now();
+      const check = evaluateGpsStep(last, latitude, longitude, accuracy, ts);
+
+      if (!check.accept) {
+        return prev;
       }
+
+      setGpsError('');
+      if (check.deltaMeters > 0) {
+        setLiveDistanceMeters((d) => d + check.deltaMeters);
+      }
+
       return [
         ...prev,
         {
           sequence: prev.length + 1,
-          lat: latitude,
-          lng: longitude,
+          lat: check.lat,
+          lng: check.lng,
           altitude: altitude ?? null,
           accuracy: accuracy ?? null,
-          timestamp: position.timestamp || Date.now(),
+          timestamp: ts,
         },
       ];
     });
@@ -224,6 +234,7 @@ export default function RecordTab({
 
   const startLiveTracking = async () => {
     setGpsError('');
+    setCurrentAccuracy(null);
     try {
       const perm = await Geolocation.requestPermissions();
       if (perm.location !== 'granted') {
@@ -234,22 +245,13 @@ export default function RecordTab({
       }
 
       setTrackingStatus('recording');
-
-      Geolocation.getCurrentPosition({
-        enableHighAccuracy: false,
-        timeout: 15000,
-        maximumAge: 30000,
-      })
-        .then(appendGpsPosition)
-        .catch(() => {});
+      KeepAwake.keepAwake().catch(() => {});
 
       watchIdRef.current = await Geolocation.watchPosition(
-        { enableHighAccuracy: true, timeout: 30000, maximumAge: 5000 },
+        { enableHighAccuracy: true, timeout: 30000, maximumAge: 1000 },
         (position, err) => {
           if (err) {
-            setGpsError(
-              `Waiting for GPS signal (${err.message}). Move outdoors or near a window.`
-            );
+            setGpsError(`Acquiring satellite lock (${err.message})...`);
             return;
           }
           appendGpsPosition(position);
@@ -519,7 +521,11 @@ export default function RecordTab({
 
           <div>
             <span className="text-[10px] uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold">
-              {trackingStatus === 'recording' ? '● Recording Live' : 'Ready'}
+              {trackingStatus === 'recording'
+                ? currentAccuracy !== null
+                  ? `● GPS Lock (±${currentAccuracy}m)`
+                  : '● Acquiring GPS...'
+                : 'Ready'}
             </span>
             <p className="text-5xl font-mono font-bold mt-3 tracking-tight">
               {formatDuration(elapsedSeconds)}
