@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Geolocation } from '@capacitor/geolocation';
+import { registerPlugin } from '@capacitor/core';
 import { KeepAwake } from '@capacitor-community/keep-awake';
 import {
   Play,
@@ -37,6 +37,8 @@ import {
 } from './ActivityPickers';
 import MusclePickerModal from './MusclePickerModal';
 
+const BackgroundGeolocation = registerPlugin('BackgroundGeolocation');
+
 function normalizePhotos(act) {
   if (!act) return [];
   if (Array.isArray(act.photos) && act.photos.length > 0) return act.photos;
@@ -62,8 +64,11 @@ export default function RecordTab({
   const [gpsPoints, setGpsPoints] = useState([]);
   const [gpsError, setGpsError] = useState('');
   const [currentAccuracy, setCurrentAccuracy] = useState(null);
-  const watchIdRef = useRef(null);
+
+  const watcherIdRef = useRef(null);
   const timerRef = useRef(null);
+  const accumulatedMsRef = useRef(0);
+  const segmentStartMsRef = useRef(null);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -100,10 +105,11 @@ export default function RecordTab({
   const [activePicker, setActivePicker] = useState(null);
 
   useEffect(() => {
-    return () => stopNativeWatch();
+    return () => {
+      stopBackgroundWatcher();
+    };
   }, []);
 
-  // Populate form when editingActivity is set
   useEffect(() => {
     if (!editingActivity) return;
     setRecordMode('manual');
@@ -120,10 +126,7 @@ export default function RecordTab({
       editingActivity.distanceMeters,
       editingActivity.durationSeconds
     ).paceSecondsPerKm;
-    if (
-      editingActivity.paceSecondsPerKm &&
-      editingActivity.paceSecondsPerKm !== autoPace
-    ) {
+    if (editingActivity.paceSecondsPerKm && editingActivity.paceSecondsPerKm !== autoPace) {
       setPaceOverrideSec(editingActivity.paceSecondsPerKm);
     } else {
       setPaceOverrideSec(null);
@@ -180,33 +183,51 @@ export default function RecordTab({
 
   useEffect(() => {
     if (trackingStatus === 'recording') {
+      if (!segmentStartMsRef.current) {
+        segmentStartMsRef.current = Date.now();
+      }
       timerRef.current = setInterval(() => {
-        setElapsedSeconds((prev) => prev + 1);
-      }, 1000);
+        const liveMs = accumulatedMsRef.current + (Date.now() - segmentStartMsRef.current);
+        setElapsedSeconds(Math.floor(liveMs / 1000));
+      }, 500);
     } else {
       clearInterval(timerRef.current);
     }
     return () => clearInterval(timerRef.current);
   }, [trackingStatus]);
 
-  const stopNativeWatch = async () => {
-    if (watchIdRef.current !== null) {
-      await Geolocation.clearWatch({ id: watchIdRef.current });
-      watchIdRef.current = null;
+  const stopBackgroundWatcher = async () => {
+    if (watcherIdRef.current !== null) {
+      try {
+        await BackgroundGeolocation.removeWatcher({ id: watcherIdRef.current });
+      } catch (_) {}
+      watcherIdRef.current = null;
     }
     KeepAwake.allowSleep().catch(() => {});
   };
 
-  const appendGpsPosition = (position) => {
-    if (!position) return;
-    const { latitude, longitude, altitude, accuracy } = position.coords;
+  const handleBackgroundLocation = (location, error) => {
+    if (error) {
+      if (error.code === 'NOT_AUTHORIZED') {
+        setGpsError(
+          'Background location denied. Open Android Settings -> Apps -> PaceTrack -> Permissions -> Location -> Allow all the time.'
+        );
+      } else {
+        setGpsError(`GPS status: ${error.message || 'Acquiring satellite fix...'}`);
+      }
+      return;
+    }
+
+    if (!location) return;
+    const { latitude, longitude, altitude, accuracy, time } = location;
+
     if (typeof accuracy === 'number') {
       setCurrentAccuracy(Math.round(accuracy));
     }
 
     setGpsPoints((prev) => {
       const last = prev.length > 0 ? prev[prev.length - 1] : null;
-      const ts = position.timestamp || Date.now();
+      const ts = time || Date.now();
       const check = evaluateGpsStep(last, latitude, longitude, accuracy, ts);
 
       if (!check.accept) {
@@ -235,42 +256,50 @@ export default function RecordTab({
   const startLiveTracking = async () => {
     setGpsError('');
     setCurrentAccuracy(null);
-    try {
-      const perm = await Geolocation.requestPermissions();
-      if (perm.location !== 'granted') {
-        setGpsError(
-          'Location permission denied. Enable Precise Location in Android Settings or use Manual Activity.'
-        );
-        return;
-      }
 
+    try {
+      segmentStartMsRef.current = Date.now();
       setTrackingStatus('recording');
       KeepAwake.keepAwake().catch(() => {});
 
-      watchIdRef.current = await Geolocation.watchPosition(
-        { enableHighAccuracy: true, timeout: 30000, maximumAge: 1000 },
-        (position, err) => {
-          if (err) {
-            setGpsError(`Acquiring satellite lock (${err.message})...`);
-            return;
-          }
-          appendGpsPosition(position);
-        }
+      const id = await BackgroundGeolocation.addWatcher(
+        {
+          backgroundMessage: 'Recording GPS route in background',
+          backgroundTitle: 'PaceTrack Active Workout',
+          requestPermissions: true,
+          stale: false,
+          distanceFilter: 3,
+        },
+        handleBackgroundLocation
       );
+      watcherIdRef.current = id;
     } catch (e) {
-      setGpsError('GPS unavailable on this device. Switch to Manual Activity.');
+      setTrackingStatus('idle');
+      setGpsError(
+        'Could not start background GPS service. Verify Location permission is set to Allow all the time.'
+      );
     }
   };
 
   const pauseLiveTracking = async () => {
+    if (segmentStartMsRef.current) {
+      accumulatedMsRef.current += Date.now() - segmentStartMsRef.current;
+      segmentStartMsRef.current = null;
+      setElapsedSeconds(Math.floor(accumulatedMsRef.current / 1000));
+    }
     setTrackingStatus('paused');
-    await stopNativeWatch();
+    await stopBackgroundWatcher();
   };
 
   const finishLiveTracking = async () => {
-    await stopNativeWatch();
+    await stopBackgroundWatcher();
+    const finalSeconds =
+      segmentStartMsRef.current !== null
+        ? Math.floor((accumulatedMsRef.current + (Date.now() - segmentStartMsRef.current)) / 1000)
+        : Math.floor(accumulatedMsRef.current / 1000);
+
     const roundedMeters = Math.round(liveDistanceMeters);
-    const derived = computeDerivedMetrics(roundedMeters, elapsedSeconds);
+    const derived = computeDerivedMetrics(roundedMeters, finalSeconds);
     const uuid = crypto.randomUUID();
 
     await db.transaction('rw', db.activities, db.gpsPoints, async () => {
@@ -283,7 +312,7 @@ export default function RecordTab({
         status: 'completed',
         activityDate: new Date().toISOString().split('T')[0],
         startTime,
-        durationSeconds: elapsedSeconds,
+        durationSeconds: finalSeconds,
         distanceMeters: roundedMeters,
         paceSecondsPerKm: derived.paceSecondsPerKm,
         speedKmh: derived.speedKmh,
@@ -311,6 +340,8 @@ export default function RecordTab({
     });
 
     resetManualForm();
+    accumulatedMsRef.current = 0;
+    segmentStartMsRef.current = null;
     setTrackingStatus('idle');
     setElapsedSeconds(0);
     setLiveDistanceMeters(0);
@@ -523,7 +554,7 @@ export default function RecordTab({
             <span className="text-[10px] uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold">
               {trackingStatus === 'recording'
                 ? currentAccuracy !== null
-                  ? `● GPS Lock (±${currentAccuracy}m)`
+                  ? `● Background GPS (±${currentAccuracy}m)`
                   : '● Acquiring GPS...'
                 : 'Ready'}
             </span>
@@ -630,7 +661,6 @@ export default function RecordTab({
             <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3.5 top-3.5 pointer-events-none" />
           </div>
 
-          {/* Muscle Groups (Physiotherapy Only) + Multiple Photos Upload */}
           <div className={selectedType === 'physiotherapy' ? 'grid grid-cols-2 gap-2.5' : 'block'}>
             {selectedType === 'physiotherapy' && (
               <button
@@ -662,7 +692,6 @@ export default function RecordTab({
             </label>
           </div>
 
-          {/* Multiple Uploaded Photos Preview Strip */}
           {photos.length > 0 && (
             <div className="grid grid-cols-3 gap-2">
               {photos.map((src, idx) => (
@@ -684,7 +713,6 @@ export default function RecordTab({
             </div>
           )}
 
-          {/* ACTIVITY STATS */}
           <div className="space-y-2.5 pt-1">
             <h2 className="text-base font-bold">Activity Stats</h2>
 
@@ -845,7 +873,6 @@ export default function RecordTab({
             )}
           </div>
 
-          {/* DETAILS */}
           <div className="space-y-2.5 pt-2">
             <h2 className="text-base font-bold">Details</h2>
 
@@ -932,7 +959,6 @@ export default function RecordTab({
             </div>
           </div>
 
-          {/* VISIBILITY */}
           <div className="space-y-2.5 pt-2">
             <h2 className="text-base font-bold">Visibility</h2>
 
