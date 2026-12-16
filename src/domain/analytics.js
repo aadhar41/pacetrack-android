@@ -1,8 +1,6 @@
 import { ACTIVITY_TYPES } from '../db/database';
+import { computeCadenceSpm } from './metrics';
 
-/**
- * Build last 7 days dataset (distance in km, duration in mins, count)
- */
 export function buildLast7DaysSeries(activities) {
   const days = [];
   const today = new Date();
@@ -20,37 +18,48 @@ export function buildLast7DaysSeries(activities) {
     const durationMins = Math.round(
       dayActs.reduce((sum, a) => sum + (a.durationSeconds || 0), 0) / 60
     );
+    const steps = dayActs.reduce((sum, a) => sum + (a.steps || 0), 0);
 
     days.push({
       date: iso,
       day: label,
       distanceKm,
       durationMins,
+      steps,
       sessions: dayActs.length,
     });
   }
   return days;
 }
 
-/**
- * Build cumulative trend series for distance-based workouts (chronological)
- */
 export function buildDistanceTrendSeries(activities) {
   return [...activities]
     .filter((a) => a.distanceMeters && a.distanceMeters > 0)
     .sort((a, b) => a.activityDate.localeCompare(b.activityDate))
     .slice(-12)
     .map((a) => ({
-      date: a.activityDate.slice(5), // MM-DD
+      date: a.activityDate.slice(5),
       distanceKm: Number((a.distanceMeters / 1000).toFixed(2)),
       speedKmh: a.speedKmh || 0,
+      paceMins: a.paceSecondsPerKm ? Number((a.paceSecondsPerKm / 60).toFixed(2)) : 0,
+      cadenceSpm: computeCadenceSpm(a.steps, a.durationSeconds) || 0,
       type: ACTIVITY_TYPES[a.type]?.label || a.type,
     }));
 }
 
-/**
- * Build breakdown by activity type for charts and cards
- */
+export function buildEffortAndDurationSeries(activities) {
+  return [...activities]
+    .sort((a, b) => a.activityDate.localeCompare(b.activityDate))
+    .slice(-10)
+    .map((a) => ({
+      date: a.activityDate.slice(5),
+      durationMins: Math.round((a.durationSeconds || 0) / 60),
+      effort: a.perceivedEffort || 0,
+      steps: a.steps || 0,
+      type: ACTIVITY_TYPES[a.type]?.label || a.type,
+    }));
+}
+
 export function buildActivityBreakdown(activities) {
   const hexMap = {
     walking: '#34d399',
@@ -69,6 +78,8 @@ export function buildActivityBreakdown(activities) {
     const durationMins = Math.round(
       items.reduce((acc, a) => acc + (a.durationSeconds || 0), 0) / 60
     );
+    const totalSteps = items.reduce((acc, a) => acc + (a.steps || 0), 0);
+
     return {
       key,
       name: meta.label,
@@ -77,6 +88,7 @@ export function buildActivityBreakdown(activities) {
       sessions: items.length,
       distanceKm,
       durationMins,
+      totalSteps,
     };
   });
 }

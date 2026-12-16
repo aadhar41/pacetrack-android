@@ -24,6 +24,8 @@ import { db, ACTIVITY_TYPES } from '../db/database';
 import {
   evaluateGpsStep,
   computeDerivedMetrics,
+  estimateStepsFromActivity,
+  computeCadenceSpm,
   formatDuration,
   formatPace,
 } from '../domain/metrics';
@@ -90,6 +92,7 @@ export default function RecordTab({
   const [muteActivity, setMuteActivity] = useState(false);
 
   const [manualSteps, setManualSteps] = useState('');
+  const [stepsSource, setStepsSource] = useState('manual');
   const [manualElevation, setManualElevation] = useState('');
   const [manualCalories, setManualCalories] = useState('');
   const [physioFocus, setPhysioFocus] = useState('');
@@ -316,7 +319,12 @@ export default function RecordTab({
         distanceMeters: roundedMeters,
         paceSecondsPerKm: derived.paceSecondsPerKm,
         speedKmh: derived.speedKmh,
-        steps: null,
+        steps: estimateStepsFromActivity({
+          type: selectedType,
+          distanceMeters: roundedMeters,
+          durationSeconds: finalSeconds,
+        }),
+        stepsSource: 'estimated',
         elevationGainMeters: null,
         calories: null,
         tags: activityTags,
@@ -450,6 +458,7 @@ export default function RecordTab({
       paceSecondsPerKm: finalPace,
       speedKmh: derived.speedKmh,
       steps: manualSteps !== '' ? parseInt(manualSteps, 10) : null,
+      stepsSource: manualSteps !== '' ? stepsSource : null,
       elevationGainMeters: manualElevation !== '' ? Math.round(Number(manualElevation)) : null,
       calories: manualCalories !== '' ? Math.round(Number(manualCalories)) : null,
       tags: activityTags,
@@ -563,19 +572,31 @@ export default function RecordTab({
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 pt-3 border-t border-zinc-200 dark:border-zinc-800">
-            <div className="bg-zinc-100 dark:bg-zinc-950/70 rounded-xl p-3">
-              <p className="text-[11px] text-zinc-500">Distance</p>
-              <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="bg-zinc-100 dark:bg-zinc-950/70 rounded-xl p-2.5">
+              <p className="text-[10px] text-zinc-500">Distance</p>
+              <p className="text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
                 {(liveDistanceMeters / 1000).toFixed(2)} km
               </p>
             </div>
-            <div className="bg-zinc-100 dark:bg-zinc-950/70 rounded-xl p-3">
-              <p className="text-[11px] text-zinc-500">Avg Pace</p>
-              <p className="text-xl font-bold mt-0.5">
+            <div className="bg-zinc-100 dark:bg-zinc-950/70 rounded-xl p-2.5">
+              <p className="text-[10px] text-zinc-500">Avg Pace</p>
+              <p className="text-base font-bold mt-0.5">
                 {formatPace(
                   computeDerivedMetrics(liveDistanceMeters, elapsedSeconds).paceSecondsPerKm
                 )}
+              </p>
+            </div>
+            <div className="bg-zinc-100 dark:bg-zinc-950/70 rounded-xl p-2.5">
+              <p className="text-[10px] text-zinc-500">Est. Steps</p>
+              <p className="text-base font-bold text-orange-500 mt-0.5">
+                {(
+                  estimateStepsFromActivity({
+                    type: selectedType,
+                    distanceMeters: liveDistanceMeters,
+                    durationSeconds: elapsedSeconds,
+                  }) || 0
+                ).toLocaleString()}
               </p>
             </div>
           </div>
@@ -931,13 +952,46 @@ export default function RecordTab({
               <ChevronDown className="w-4 h-4 text-zinc-400 absolute right-3.5 top-3.5 pointer-events-none" />
             </div>
 
+            {(() => {
+              const est = estimateStepsFromActivity({
+                type: selectedType,
+                distanceMeters:
+                  selectedType === 'swimming'
+                    ? Number(swimLaps || 0) * Number(swimPoolLength || 25)
+                    : distanceMeters,
+                durationSeconds,
+              });
+              if (!est) return null;
+              return (
+                <div className="flex items-center justify-between bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs">
+                  <span className="text-zinc-600 dark:text-zinc-300">
+                    Stride estimate: <strong>~{est.toLocaleString()} steps</strong> (
+                    {computeCadenceSpm(est, durationSeconds) || 0} spm)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualSteps(String(est));
+                      setStepsSource('estimated');
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-emerald-500 text-zinc-950 font-bold text-[11px]"
+                  >
+                    Apply
+                  </button>
+                </div>
+              );
+            })()}
+
             <div className="grid grid-cols-3 gap-2">
               <input
                 type="number"
                 min="0"
                 placeholder="Steps"
                 value={manualSteps}
-                onChange={(e) => setManualSteps(e.target.value)}
+                onChange={(e) => {
+                  setManualSteps(e.target.value);
+                  setStepsSource('manual');
+                }}
                 className={`${cardClass} px-3 py-2.5 text-xs`}
               />
               <input

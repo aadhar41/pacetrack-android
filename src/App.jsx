@@ -29,12 +29,16 @@ import { formatDuration, formatPace } from './domain/metrics';
 import {
   buildLast7DaysSeries,
   buildDistanceTrendSeries,
+  buildEffortAndDurationSeries,
   buildActivityBreakdown,
 } from './domain/analytics';
 import {
   WeeklyGoalRing,
   SevenDayBarChart,
+  SevenDayStepsChart,
   PerformanceAreaChart,
+  SpeedAndPaceChart,
+  EffortDurationChart,
   ActivityShareBar,
 } from './components/Visuals';
 import RecordTab from './components/RecordTab';
@@ -257,6 +261,8 @@ export default function App() {
     last7Days.reduce((sum, d) => sum + d.distanceKm, 0).toFixed(2)
   );
   const distanceTrend = buildDistanceTrendSeries(activities);
+  const effortDurationSeries = buildEffortAndDurationSeries(activities);
+  const weeklySteps = last7Days.reduce((sum, d) => sum + d.steps, 0);
   const breakdown = buildActivityBreakdown(activities);
 
   const totalDistanceKm = (
@@ -280,7 +286,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col max-w-md mx-auto transition-colors">
       {/* Top Bar with Safe Status Clearance */}
-      <header className="px-4 pt-4 pb-3 border-b border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between sticky top-0 bg-zinc-100/95 dark:bg-zinc-950/95 backdrop-blur-md z-20">
+      <header className="px-4 pt-9 pb-3 border-b border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between sticky top-0 bg-zinc-100/95 dark:bg-zinc-950/95 backdrop-blur-md z-20">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center">
             <Activity className="w-4 h-4 text-orange-500" />
@@ -339,6 +345,21 @@ export default function App() {
                 <TrendingUp className="w-4 h-4 text-emerald-500" />
               </div>
               <SevenDayBarChart data={last7Days} />
+            </div>
+
+            <div className={`${cardClass} p-4 space-y-2`}>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                    Last 7 Days Steps (Goal: 5,000/day)
+                  </h2>
+                  <p className="text-xs font-bold text-emerald-500 mt-0.5">
+                    {weeklySteps.toLocaleString()} steps this week
+                  </p>
+                </div>
+                <Footprints className="w-4 h-4 text-emerald-500" />
+              </div>
+              <SevenDayStepsChart data={last7Days} dailyStepGoal={5000} />
             </div>
 
             <div>
@@ -485,6 +506,32 @@ export default function App() {
                 <TrendingUp className="w-4 h-4 text-emerald-500" />
               </div>
               <PerformanceAreaChart data={distanceTrend} />
+            </div>
+
+            <div className={`${cardClass} p-4 space-y-2.5`}>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                    Speed (km/h) vs Pace (min/km)
+                  </h2>
+                  <p className="text-[11px] text-zinc-500">Blue bars: Speed • Orange line: Pace</p>
+                </div>
+                <Activity className="w-4 h-4 text-sky-400" />
+              </div>
+              <SpeedAndPaceChart data={distanceTrend} />
+            </div>
+
+            <div className={`${cardClass} p-4 space-y-2.5`}>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                    Duration (mins) vs Perceived Effort (RPE)
+                  </h2>
+                  <p className="text-[11px] text-zinc-500">Purple bars: Duration • Yellow line: RPE</p>
+                </div>
+                <Award className="w-4 h-4 text-amber-400" />
+              </div>
+              <EffortDurationChart data={effortDurationSeries} />
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">

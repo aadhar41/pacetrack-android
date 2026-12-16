@@ -16,7 +16,6 @@ export function calculateHaversineMeters(lat1, lon1, lat2, lon2) {
  * Evaluate whether a new GPS fix is valid movement or stationary/triangulation noise
  */
 export function evaluateGpsStep(lastPoint, rawLat, rawLng, accuracy, timestamp) {
-  // 1. Reject coarse cell-tower / Wi-Fi fixes (> 22m error radius)
   if (typeof accuracy === 'number' && accuracy > 22) {
     return { accept: false, reason: 'low_accuracy' };
   }
@@ -30,7 +29,6 @@ export function evaluateGpsStep(lastPoint, rawLat, rawLng, accuracy, timestamp) 
     };
   }
 
-  // 2. Smooth minor zig-zag jitter with previous accepted point
   const alpha = 0.75;
   const smoothLat = lastPoint.lat + alpha * (rawLat - lastPoint.lat);
   const smoothLng = lastPoint.lng + alpha * (rawLng - lastPoint.lng);
@@ -42,13 +40,11 @@ export function evaluateGpsStep(lastPoint, rawLat, rawLng, accuracy, timestamp) 
     smoothLng
   );
 
-  // 3. Reject stationary GPS drift (must exceed dynamic noise floor)
   const noiseFloor = Math.max(4, (accuracy || 8) * 0.45);
   if (deltaMeters < noiseFloor) {
     return { accept: false, reason: 'stationary_drift' };
   }
 
-  // 4. Reject impossible teleport spikes (> 11 m/s ≈ 40 km/h)
   const dtSeconds = Math.max(1, ((timestamp || Date.now()) - lastPoint.timestamp) / 1000);
   const instantSpeedMs = deltaMeters / dtSeconds;
   if (instantSpeedMs > 11) {
@@ -77,6 +73,43 @@ export function computeDerivedMetrics(distanceMeters, durationSeconds) {
     paceSecondsPerKm: Math.round(durationSeconds / distanceKm),
     speedKmh: Number((distanceKm / durationHours).toFixed(2)),
   };
+}
+
+/**
+ * Transparent height-calibrated step estimation (explicitly tagged as 'estimated')
+ * Default height: 185 cm (6'1") -> walking stride ~0.74m (~1,350 steps/km), running stride ~1.05m
+ */
+export function estimateStepsFromActivity({
+  type,
+  distanceMeters,
+  durationSeconds,
+  heightCm = 185,
+}) {
+  const heightMeters = (heightCm || 185) / 100;
+
+  if (type === 'walking' || type === 'hiking') {
+    if (!distanceMeters || distanceMeters <= 0) return null;
+    const strideMeters = heightMeters * 0.40; // ~0.74m for 185cm -> ~1,351 steps/km
+    return Math.round(distanceMeters / strideMeters);
+  }
+
+  if (type === 'running') {
+    if (!distanceMeters || distanceMeters <= 0) return null;
+    const strideMeters = heightMeters * 0.57; // ~1.05m for 185cm -> ~952 steps/km
+    return Math.round(distanceMeters / strideMeters);
+  }
+
+  if (type === 'stair_stepper') {
+    if (!durationSeconds || durationSeconds <= 0) return null;
+    return Math.round((durationSeconds / 60) * 105); // ~105 steps/min average stair cadence
+  }
+
+  return null;
+}
+
+export function computeCadenceSpm(steps, durationSeconds) {
+  if (!steps || steps <= 0 || !durationSeconds || durationSeconds <= 0) return null;
+  return Math.round(steps / (durationSeconds / 60));
 }
 
 export function formatDuration(totalSeconds) {

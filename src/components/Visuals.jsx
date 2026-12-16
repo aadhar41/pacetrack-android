@@ -9,6 +9,9 @@ import {
   AreaChart,
   Area,
   CartesianGrid,
+  ComposedChart,
+  Line,
+  ReferenceLine,
 } from 'recharts';
 
 export function WeeklyGoalRing({ currentKm, goalKm }) {
@@ -87,6 +90,41 @@ export function SevenDayBarChart({ data }) {
   );
 }
 
+export function SevenDayStepsChart({ data, dailyStepGoal = 5000 }) {
+  return (
+    <div className="h-44 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 8, right: 4, left: -16, bottom: 0 }}>
+          <XAxis
+            dataKey="day"
+            axisLine={false}
+            tickLine={false}
+            tick={{ fill: '#71717a', fontSize: 11 }}
+          />
+          <YAxis
+            axisLine={false}
+            tickLine={false}
+            tick={{ fill: '#71717a', fontSize: 10 }}
+          />
+          <Tooltip
+            cursor={{ fill: 'rgba(16,185,129,0.08)' }}
+            contentStyle={{
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-color)',
+              borderRadius: '10px',
+              fontSize: '12px',
+              color: 'var(--text-primary)',
+            }}
+            formatter={(val) => [`${Number(val).toLocaleString()} steps`, 'Steps']}
+          />
+          <ReferenceLine y={dailyStepGoal} stroke="#f97316" strokeDasharray="4 4" />
+          <Bar dataKey="steps" fill="#34d399" radius={[6, 6, 0, 0]} maxBarSize={26} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 export function PerformanceAreaChart({ data }) {
   if (!data || data.length < 2) {
     return (
@@ -137,6 +175,110 @@ export function PerformanceAreaChart({ data }) {
             fill="url(#distGrad)"
           />
         </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function SpeedAndPaceChart({ data }) {
+  if (!data || data.length < 2) {
+    return (
+      <div className="h-40 flex items-center justify-center text-xs text-zinc-500 bg-zinc-100 dark:bg-zinc-950/60 rounded-xl border border-zinc-200 dark:border-zinc-800/70 px-4 text-center">
+        Log at least 2 distance sessions to view speed vs. pace trends.
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-48 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 10, right: 8, left: -24, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
+          <XAxis
+            dataKey="date"
+            axisLine={false}
+            tickLine={false}
+            tick={{ fill: '#71717a', fontSize: 10 }}
+          />
+          <YAxis
+            axisLine={false}
+            tickLine={false}
+            tick={{ fill: '#71717a', fontSize: 10 }}
+          />
+          <Tooltip
+            contentStyle={{
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-color)',
+              borderRadius: '10px',
+              fontSize: '12px',
+              color: 'var(--text-primary)',
+            }}
+            formatter={(val, name) => [
+              name === 'speedKmh' ? `${val} km/h` : `${val} min/km`,
+              name === 'speedKmh' ? 'Avg Speed' : 'Pace',
+            ]}
+          />
+          <Bar dataKey="speedKmh" fill="#38bdf8" radius={[5, 5, 0, 0]} maxBarSize={22} />
+          <Line
+            type="monotone"
+            dataKey="paceMins"
+            stroke="#fb923c"
+            strokeWidth={2.5}
+            dot={{ r: 3, fill: '#fb923c' }}
+          />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function EffortDurationChart({ data }) {
+  if (!data || data.length < 2) {
+    return (
+      <div className="h-40 flex items-center justify-center text-xs text-zinc-500 bg-zinc-100 dark:bg-zinc-950/60 rounded-xl border border-zinc-200 dark:border-zinc-800/70 px-4 text-center">
+        Log at least 2 sessions to compare duration and RPE effort.
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-44 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 10, right: 8, left: -24, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
+          <XAxis
+            dataKey="date"
+            axisLine={false}
+            tickLine={false}
+            tick={{ fill: '#71717a', fontSize: 10 }}
+          />
+          <YAxis
+            axisLine={false}
+            tickLine={false}
+            tick={{ fill: '#71717a', fontSize: 10 }}
+          />
+          <Tooltip
+            contentStyle={{
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-color)',
+              borderRadius: '10px',
+              fontSize: '12px',
+              color: 'var(--text-primary)',
+            }}
+            formatter={(val, name) => [
+              name === 'durationMins' ? `${val} mins` : `${val}/10 RPE`,
+              name === 'durationMins' ? 'Duration' : 'Perceived Effort',
+            ]}
+          />
+          <Bar dataKey="durationMins" fill="#a855f7" radius={[5, 5, 0, 0]} maxBarSize={22} />
+          <Line
+            type="monotone"
+            dataKey="effort"
+            stroke="#facc15"
+            strokeWidth={2.5}
+            dot={{ r: 3, fill: '#facc15' }}
+          />
+        </ComposedChart>
       </ResponsiveContainer>
     </div>
   );

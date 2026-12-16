@@ -1,7 +1,7 @@
 import React from 'react';
 import { Trash2, X, Leaf, Edit3 } from 'lucide-react';
 import { ACTIVITY_TYPES } from '../db/database';
-import { formatDuration, formatPace } from '../domain/metrics';
+import { formatDuration, formatPace, computeCadenceSpm } from '../domain/metrics';
 import { GpsRoutePreview } from './Visuals';
 
 export default function ActivityDetailModal({ activity, gpsPoints, onClose, onEdit, onDelete }) {
@@ -115,9 +115,13 @@ export default function ActivityDetailModal({ activity, gpsPoints, onClose, onEd
             </p>
           </div>
           <div className={boxClass}>
-            <p className="text-[10px] text-zinc-500">Steps</p>
+            <p className="text-[10px] text-zinc-500">
+              Steps {activity.stepsSource === 'estimated' ? '(Est.)' : ''}
+            </p>
             <p className="text-xs font-semibold mt-0.5">
-              {activity.steps !== null ? activity.steps.toLocaleString() : 'NULL'}
+              {activity.steps !== null && activity.steps !== undefined
+                ? `${activity.steps.toLocaleString()} (${computeCadenceSpm(activity.steps, activity.durationSeconds) || 0} spm)`
+                : 'NULL'}
             </p>
           </div>
           <div className={boxClass}>
