@@ -19,6 +19,7 @@ import {
   Check,
 } from 'lucide-react';
 import { ACTIVITY_TYPES } from '../db/database';
+import StravaInsights from './StravaInsights';
 import { formatDuration, formatPace } from '../domain/metrics';
 import { buildLast7DaysSeries, buildDistanceTrendSeries } from '../domain/analytics';
 import { PerformanceAreaChart, WeeklyGoalRing } from './Visuals';
@@ -260,6 +261,7 @@ export default function YouProfileTab({
       {/* SUB-TAB 1: PROGRESS */}
       {subTab === 'progress' && (
         <div className="space-y-4">
+          <StravaInsights activities={activities} />
           <div className={`${cardClass} p-4 space-y-3`}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold">This week</h3>
