@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import HomeDashboard from './components/HomeDashboard';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import {
@@ -385,114 +386,21 @@ export default function App() {
 
       <main className="flex-1 p-4 pb-36 overflow-y-auto space-y-5">
         {activeTab === 'home' && (
-          <>
-            <div className="bg-gradient-to-br from-white via-white to-orange-50 dark:from-zinc-900 dark:via-zinc-900 dark:to-orange-950/25 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 flex items-center justify-between gap-4">
-              <div className="space-y-1.5">
-                <span className="text-[11px] uppercase tracking-wider font-semibold text-orange-500">
-                  7-Day Distance Goal
-                </span>
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-2xl font-extrabold">{weeklyDistanceKm}</span>
-                  <span className="text-xs text-zinc-500">/ {weeklyGoalKm} km</span>
-                </div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  All-time: <strong>{totalDistanceKm} km</strong> •{' '}
-                  {formatDuration(totalDurationSec)}
-                </p>
-              </div>
-              <WeeklyGoalRing currentKm={weeklyDistanceKm} goalKm={weeklyGoalKm} />
-            </div>
-
-            <div className={`${cardClass} p-4 space-y-2`}>
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                  Last 7 Days Distance (km)
-                </h2>
-                <TrendingUp className="w-4 h-4 text-emerald-500" />
-              </div>
-              <SevenDayBarChart data={last7Days} />
-            </div>
-
-            <div className={`${cardClass} p-4 space-y-2`}>
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                    Last 7 Days Steps (Goal: 5,000/day)
-                  </h2>
-                  <p className="text-xs font-bold text-emerald-500 mt-0.5">
-                    {weeklySteps.toLocaleString()} steps this week
-                  </p>
-                </div>
-                <Footprints className="w-4 h-4 text-emerald-500" />
-              </div>
-              <SevenDayStepsChart data={last7Days} dailyStepGoal={5000} />
-            </div>
-
-            <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-2.5">
-                Quick Log Activity
-              </h2>
-              <div className="grid grid-cols-2 gap-2.5">
-                {Object.entries(ACTIVITY_TYPES).map(([key, meta]) => {
-                  const Icon = ACTIVITY_ICONS[key] || Activity;
-                  return (
-                    <button
-                      key={key}
-                      onClick={() => {
-                        setSelectedType(key);
-                        setRecordMode('manual');
-                        setActiveTab('record');
-                      }}
-                      className="flex items-center gap-3 p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800/90 hover:border-zinc-400 dark:hover:border-zinc-700 active:scale-[0.98] transition text-left"
-                    >
-                      <div className={`p-2 rounded-lg ${meta.bg}`}>
-                        <Icon className={`w-4 h-4 ${meta.color}`} />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-semibold text-xs truncate">{meta.label}</p>
-                        <p className="text-[10px] text-zinc-500">
-                          {meta.supportsGps ? 'GPS / Manual' : 'Manual'}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-2.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                  Recent Sessions
-                </h2>
-                <button
-                  onClick={() => setActiveTab('log')}
-                  className="text-xs text-orange-500 font-medium flex items-center gap-0.5"
-                >
-                  History <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              {activities.length === 0 ? (
-                <div className="bg-white/60 dark:bg-zinc-900/60 border border-dashed border-zinc-300 dark:border-zinc-800 rounded-2xl p-6 text-center text-xs text-zinc-500">
-                  No workouts logged yet. Tap any activity above or press <strong>+</strong> below.
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {activities.slice(0, 3).map((act) => (
-                    <ActivityCard
-                      key={act.id}
-                      activity={act}
-                      gearList={gearList}
-                      onOpen={() => openActivityDetail(act)}
-                      onEdit={() => startEditingActivity(act)}
-                      onDelete={deleteActivity}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
+          <HomeDashboard
+            activities={activities}
+            gear={gear}
+            weeklyGoalKm={weeklyGoal}
+            dailyStepGoal={5000}
+            onQuickLog={(sportType) => {
+              setSelectedSport(sportType);
+              setActiveTab('record');
+            }}
+            onEditActivity={(act) => handleEditActivity(act)}
+            onDeleteActivity={(act) => handleDeleteActivity(act.id)}
+            onViewHistory={() => setActiveTab('log')}
+          />
         )}
+
 
         {activeTab === 'log' && (
           <div className="space-y-4">
