@@ -389,15 +389,15 @@ export default function App() {
         {activeTab === 'home' && (
           <HomeDashboard
             activities={activities}
-            gear={gear}
-            weeklyGoalKm={weeklyGoal}
+            gear={gearList}
+            weeklyGoalKm={weeklyGoalKm}
             dailyStepGoal={5000}
             onQuickLog={(sportType) => {
-              setSelectedSport(sportType);
+              setSelectedType(sportType);
               setActiveTab('record');
             }}
-            onEditActivity={(act) => handleEditActivity(act)}
-            onDeleteActivity={(act) => handleDeleteActivity(act.id)}
+            onEditActivity={(act) => startEditingActivity(act)}
+            onDeleteActivity={(act) => deleteActivity(act.id)}
             onViewHistory={() => setActiveTab('log')}
           />
         )}
