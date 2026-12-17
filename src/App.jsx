@@ -151,50 +151,94 @@ export default function App() {
   };
 
   const exportJsonBackup = async () => {
-    const allActivities = await db.activities.toArray();
-    const allPoints = await db.gpsPoints.toArray();
-    const allGear = await db.gear.toArray();
+    setImportStatus('Preparing backup...');
+    try {
+      const allActivities = await db.activities.toArray();
+      const allPoints = await db.gpsPoints.toArray();
+      const allGear = await db.gear.toArray();
 
-    const payload = JSON.stringify(
-      {
-        app: 'PaceTrack',
-        schemaVersion: 2,
-        exportedAt: new Date().toISOString(),
-        activities: allActivities,
-        gpsPoints: allPoints,
-        gear: allGear,
-      },
-      null,
-      2
-    );
+      const payload = JSON.stringify(
+        {
+          app: 'PaceTrack',
+          schemaVersion: 2,
+          exportedAt: new Date().toISOString(),
+          activities: allActivities,
+          gpsPoints: allPoints,
+          gear: allGear,
+        },
+        null,
+        2
+      );
 
-    const fileName = `pacetrack-backup-${new Date().toISOString().split('T')[0]}.json`;
-    const blob = new Blob([payload], { type: 'application/json' });
-    const file = new File([blob], fileName, { type: 'application/json' });
+      const fileName = `pacetrack-backup-${new Date().toISOString().split('T')[0]}.json`;
 
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ title: 'PaceTrack Backup', files: [file] });
+      if (Capacitor.isNativePlatform()) {
+        // 1. Save a persistent copy in Documents folder
+        try {
+          await Filesystem.writeFile({
+            path: fileName,
+            data: payload,
+            directory: Directory.Documents,
+            encoding: Encoding.UTF8,
+            recursive: true,
+          });
+        } catch (_) {
+          // Documents may require scoped storage fallback; proceed with Cache + Share
+        }
+
+        // 2. Write to Cache and open native Android Share/Save sheet
+        await Filesystem.writeFile({
+          path: fileName,
+          data: payload,
+          directory: Directory.Cache,
+          encoding: Encoding.UTF8,
+        });
+
+        const { uri } = await Filesystem.getUri({
+          path: fileName,
+          directory: Directory.Cache,
+        });
+
+        await Share.share({
+          title: 'PaceTrack Backup',
+          text: `PaceTrack JSON Backup (${allActivities.length} activities)`,
+          files: [uri],
+          dialogTitle: 'Save or Share PaceTrack Backup',
+        });
+
+        setImportStatus(`Exported ${allActivities.length} workout(s) to ${fileName}.`);
         return;
-      } catch (_) {}
-    }
+      }
 
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    URL.revokeObjectURL(url);
+      // Desktop browser fallback
+      const blob = new Blob([payload], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setImportStatus(`Downloaded ${fileName} (${allActivities.length} workouts).`);
+    } catch (err) {
+      if (err?.message && err.message.toLowerCase().includes('cancel')) {
+        setImportStatus('Export cancelled.');
+      } else {
+        setImportStatus(`Export failed: ${err?.message || 'Unknown error'}`);
+      }
+    }
   };
 
   const handleImportJson = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setImportStatus('Reading backup...');
+    setImportStatus('Reading backup file...');
 
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
+      const rawText = await file.text();
+      const cleanText = rawText.replace(/^\uFEFF/, '').trim();
+      const parsed = JSON.parse(cleanText);
       const incomingActivities = Array.isArray(parsed) ? parsed : parsed.activities;
 
       if (!Array.isArray(incomingActivities)) {
@@ -202,13 +246,28 @@ export default function App() {
         return;
       }
 
-      const existingUuids = new Set((await db.activities.toArray()).map((a) => a.uuid));
+      const existingActivities = await db.activities.toArray();
+      const existingUuids = new Set(existingActivities.map((a) => a.uuid));
+      const existingDateTypeKeys = new Set(
+        existingActivities
+          .filter((a) => a.activityDate && a.type)
+          .map((a) => `${a.activityDate}|${a.type}`)
+      );
+
       let addedCount = 0;
+      let skippedCount = 0;
 
       await db.transaction('rw', db.activities, db.gpsPoints, db.gear, async () => {
         for (const item of incomingActivities) {
           const itemUuid = item.uuid || crypto.randomUUID();
-          if (existingUuids.has(itemUuid)) continue;
+          const dateTypeKey =
+            item.activityDate && item.type ? `${item.activityDate}|${item.type}` : null;
+
+          // Skip if UUID already exists OR same date + sport already exists (never overwrite/duplicate)
+          if (existingUuids.has(itemUuid) || (dateTypeKey && existingDateTypeKeys.has(dateTypeKey))) {
+            skippedCount++;
+            continue;
+          }
 
           const { id, ...cleanRecord } = item;
           await db.activities.add({
@@ -217,6 +276,7 @@ export default function App() {
             createdAt: cleanRecord.createdAt || Date.now(),
           });
           existingUuids.add(itemUuid);
+          if (dateTypeKey) existingDateTypeKeys.add(dateTypeKey);
           addedCount++;
         }
 
@@ -225,7 +285,11 @@ export default function App() {
             (await db.gpsPoints.toArray()).map((p) => `${p.activityUuid}_${p.sequence}`)
           );
           const newPts = parsed.gpsPoints
-            .filter((p) => !existingPtKeys.has(`${p.activityUuid}_${p.sequence}`))
+            .filter(
+              (p) =>
+                existingUuids.has(p.activityUuid) &&
+                !existingPtKeys.has(`${p.activityUuid}_${p.sequence}`)
+            )
             .map(({ id, ...cleanPt }) => cleanPt);
           if (newPts.length > 0) await db.gpsPoints.bulkAdd(newPts);
         }
@@ -242,9 +306,11 @@ export default function App() {
       });
 
       await loadData();
-      setImportStatus(`Imported ${addedCount} new workout(s) successfully.`);
+      setImportStatus(
+        `Imported ${addedCount} new workout(s); skipped ${skippedCount} duplicate(s) (same date/type or UUID).`
+      );
     } catch (err) {
-      setImportStatus(`Import failed: ${err.message}`);
+      setImportStatus(`Import failed: ${err?.message || 'Invalid JSON file'}`);
     } finally {
       e.target.value = '';
     }
