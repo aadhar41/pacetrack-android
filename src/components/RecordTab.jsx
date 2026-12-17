@@ -580,8 +580,8 @@ export default function RecordTab({
               </p>
             </div>
             <div className="bg-zinc-100 dark:bg-zinc-950/70 rounded-xl p-2.5">
-              <p className="text-[10px] text-zinc-500">Avg Pace</p>
-              <p className="text-base font-bold mt-0.5">
+              <p className="text-[11px] font-medium text-zinc-500">Avg Pace</p>
+              <p className="text-base font-extrabold text-zinc-900 dark:text-zinc-100 tabular-nums whitespace-nowrap mt-0.5">
                 {formatPace(
                   computeDerivedMetrics(liveDistanceMeters, elapsedSeconds).paceSecondsPerKm
                 )}

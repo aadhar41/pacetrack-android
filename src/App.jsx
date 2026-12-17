@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import HomeDashboard from './components/HomeDashboard';
+import ActivityLogTab from './components/ActivityLogTab';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import {
@@ -403,53 +404,14 @@ export default function App() {
 
 
         {activeTab === 'log' && (
-          <div className="space-y-4">
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
-              <button
-                onClick={() => setFilterType('all')}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition ${
-                  filterType === 'all'
-                    ? 'bg-orange-500 text-white dark:text-zinc-950 font-semibold'
-                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                All ({activities.length})
-              </button>
-              {Object.entries(ACTIVITY_TYPES).map(([key, meta]) => (
-                <button
-                  key={key}
-                  onClick={() => setFilterType(key)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition ${
-                    filterType === key
-                      ? 'bg-orange-500 text-white dark:text-zinc-950 font-semibold'
-                      : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800'
-                  }`}
-                >
-                  {meta.label}
-                </button>
-              ))}
-            </div>
-
-            {filteredActivities.length === 0 ? (
-              <div className={`${cardClass} p-10 text-center text-xs text-zinc-500`}>
-                No workouts found for this filter.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {filteredActivities.map((act) => (
-                  <ActivityCard
-                    key={act.id}
-                    activity={act}
-                    gearList={gearList}
-                    onOpen={() => openActivityDetail(act)}
-                    onEdit={() => startEditingActivity(act)}
-                    onDelete={deleteActivity}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+          <ActivityLogTab
+            activities={activities}
+            gear={gearList}
+            onEditActivity={(act) => startEditingActivity(act)}
+            onDeleteActivity={(act) => deleteActivity(act.id)}
+          />
         )}
+
 
         {activeTab === 'record' && (
           <RecordTab

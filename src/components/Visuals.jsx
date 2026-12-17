@@ -1,3 +1,4 @@
+import { MapPin } from 'lucide-react';
 import React from 'react';
 import {
   ResponsiveContainer,
@@ -321,8 +322,12 @@ export function ActivityShareBar({ breakdown }) {
 export function GpsRoutePreview({ points }) {
   if (!points || points.length < 2) {
     return (
-      <div className="h-32 rounded-xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-xs text-zinc-500">
-        No GPS coordinates recorded for this session
+      <div className="h-32 rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-950/40 flex flex-col items-center justify-center gap-1.5 text-center px-4">
+        <span className="w-8 h-8 rounded-full bg-orange-500/15 text-orange-500 flex items-center justify-center">
+          <MapPin className="w-4 h-4" />
+        </span>
+        <p className="text-xs font-bold text-zinc-600 dark:text-zinc-300">Ready for GPS lock</p>
+        <p className="text-[11px] text-zinc-400">Your route track will appear here once recording starts</p>
       </div>
     );
   }
