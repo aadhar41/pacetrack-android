@@ -512,7 +512,7 @@ export default function RecordTab({
           <div>
             <p className="text-xs font-bold text-orange-500">Editing Session</p>
             <p className="text-[11px] text-zinc-500">
-              Source: {editingActivity.source.toUpperCase()} • {editingActivity.activityDate}
+              Source: {(editingActivity?.source || 'manual').toUpperCase()} • {editingActivity?.activityDate || ''}
             </p>
           </div>
           <button

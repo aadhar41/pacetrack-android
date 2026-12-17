@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import HomeDashboard from './components/HomeDashboard';
 import ActivityLogTab from './components/ActivityLogTab';
 import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import {
   Home,
@@ -75,6 +76,30 @@ export default function App() {
   const [selectedType, setSelectedType] = useState('walking');
   const [selectedGearId, setSelectedGearId] = useState('');
   const [importStatus, setImportStatus] = useState('');
+
+  useEffect(() => {
+  if (!Capacitor.isNativePlatform()) return;
+
+  let listenerHandle;
+  CapApp.addListener('backButton', () => {
+    if (editingActivity) {
+      setEditingActivity(null);
+      return;
+    }
+    if (activeTab !== 'home') {
+      setActiveTab('home');
+      return;
+    }
+    CapApp.exitApp();
+  }).then((handle) => {
+    listenerHandle = handle;
+  });
+
+  return () => {
+    listenerHandle?.remove();
+  };
+}, [activeTab, editingActivity]);
+
 
   useEffect(() => {
     const root = document.documentElement;
