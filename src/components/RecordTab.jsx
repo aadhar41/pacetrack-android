@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { registerPlugin } from '@capacitor/core';
 import { KeepAwake } from '@capacitor-community/keep-awake';
+import { Capacitor } from '@capacitor/core';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import { TextToSpeech } from '@capacitor-community/text-to-speech';
+
 import {
   Play,
   Pause,
@@ -184,6 +188,86 @@ export default function RecordTab({
     setHikeDifficulty(d.difficulty || 'Moderate');
   }, [editingActivity]);
 
+  // User toggles (persisted in localStorage so preferences stick between workouts)
+  const [autoPauseEnabled, setAutoPauseEnabled] = useState(() => {
+    return localStorage.getItem('pacetrack_auto_pause') !== '0';
+  });
+  const [kmAlertsEnabled, setKmAlertsEnabled] = useState(() => {
+    return localStorage.getItem('pacetrack_km_alerts') !== '0';
+  });
+  const [isAutoPaused, setIsAutoPaused] = useState(false);
+
+  // Mutable refs so GPS callbacks don't trigger extra re-renders or stale closures
+  const lastSplitKmRef = useRef(0);
+  const lowSpeedSinceRef = useRef(null);
+  const trackingStatusRef = useRef(trackingStatus);
+  const elapsedSecondsRef = useRef(elapsedSeconds);
+
+  useEffect(() => {
+    trackingStatusRef.current = trackingStatus;
+  }, [trackingStatus]);
+
+  useEffect(() => {
+    elapsedSecondsRef.current = elapsedSeconds;
+  }, [elapsedSeconds]);
+
+  useEffect(() => {
+    localStorage.setItem('pacetrack_auto_pause', autoPauseEnabled ? '1' : '0');
+  }, [autoPauseEnabled]);
+
+  useEffect(() => {
+    localStorage.setItem('pacetrack_km_alerts', kmAlertsEnabled ? '1' : '0');
+  }, [kmAlertsEnabled]);
+
+  const liveDistanceMetersRef = useRef(0);
+  const autoPauseEnabledRef = useRef(autoPauseEnabled);
+  const kmAlertsEnabledRef = useRef(kmAlertsEnabled);
+  const isAutoPausedRef = useRef(isAutoPaused);
+
+  useEffect(() => {
+    liveDistanceMetersRef.current = liveDistanceMeters;
+  }, [liveDistanceMeters]);
+
+  useEffect(() => {
+    autoPauseEnabledRef.current = autoPauseEnabled;
+  }, [autoPauseEnabled]);
+
+  useEffect(() => {
+    kmAlertsEnabledRef.current = kmAlertsEnabled;
+  }, [kmAlertsEnabled]);
+
+  useEffect(() => {
+    isAutoPausedRef.current = isAutoPaused;
+  }, [isAutoPaused]);
+
+  const speakAndVibrate = async (message) => {
+    if (!Capacitor.isNativePlatform()) {
+      console.log('[Split Alert]', message);
+      return;
+    }
+
+    try {
+      await Haptics.impact({ style: ImpactStyle.Medium });
+    } catch (_) {}
+
+    try {
+      await TextToSpeech.speak({
+        text: message,
+        lang: 'en-IN',
+        rate: 1.0,
+        pitch: 1.0,
+        volume: 1.0,
+      });
+    } catch (_) {}
+  };
+
+  const resetSplitAndAutoPauseRefs = () => {
+    lastSplitKmRef.current = 0;
+    lowSpeedSinceRef.current = null;
+    setIsAutoPaused(false);
+  };
+
+
   useEffect(() => {
     if (trackingStatus === 'recording') {
       if (!segmentStartMsRef.current) {
@@ -222,7 +306,7 @@ export default function RecordTab({
     }
 
     if (!location) return;
-    const { latitude, longitude, altitude, accuracy, time } = location;
+    const { latitude, longitude, altitude, accuracy, time, speed } = location;
 
     if (typeof accuracy === 'number') {
       setCurrentAccuracy(Math.round(accuracy));
@@ -239,7 +323,48 @@ export default function RecordTab({
 
       setGpsError('');
       if (check.deltaMeters > 0) {
-        setLiveDistanceMeters((d) => d + check.deltaMeters);
+        const nextDistance = liveDistanceMetersRef.current + check.deltaMeters;
+        liveDistanceMetersRef.current = nextDistance;
+        setLiveDistanceMeters(nextDistance);
+
+        // 1 km Split Haptic + Voice Alert
+        if (kmAlertsEnabledRef.current) {
+          const currentKm = Math.floor(nextDistance / 1000);
+          if (currentKm > lastSplitKmRef.current) {
+            lastSplitKmRef.current = currentKm;
+            const derived = computeDerivedMetrics(nextDistance, elapsedSecondsRef.current);
+            const paceText = derived.paceSecondsPerKm
+              ? formatPace(derived.paceSecondsPerKm).replace('/km', 'per kilometer')
+              : 'unavailable';
+            speakAndVibrate(
+              `Kilometer ${currentKm} completed. Average pace ${paceText}.`
+            );
+          }
+        }
+      }
+
+      // Auto-Pause / Auto-Resume (walking threshold: ~0.4 m/s = 1.44 km/h)
+      if (autoPauseEnabledRef.current && speed !== null && speed !== undefined) {
+        const now = Date.now();
+        if (speed < 0.4) {
+          if (!lowSpeedSinceRef.current) {
+            lowSpeedSinceRef.current = now;
+          } else if (
+            now - lowSpeedSinceRef.current >= 15000 &&
+            trackingStatusRef.current === 'recording'
+          ) {
+            setIsAutoPaused(true);
+            setTrackingStatus('paused');
+            speakAndVibrate('Workout auto paused');
+          }
+        } else {
+          lowSpeedSinceRef.current = null;
+          if (isAutoPausedRef.current && trackingStatusRef.current === 'paused') {
+            setIsAutoPaused(false);
+            setTrackingStatus('recording');
+            speakAndVibrate('Workout resumed');
+          }
+        }
       }
 
       return [
@@ -259,6 +384,13 @@ export default function RecordTab({
   const startLiveTracking = async () => {
     setGpsError('');
     setCurrentAccuracy(null);
+    if (trackingStatusRef.current === 'idle') {
+      resetSplitAndAutoPauseRefs();
+      liveDistanceMetersRef.current = 0;
+    } else {
+      lowSpeedSinceRef.current = null;
+      setIsAutoPaused(false);
+    }
 
     try {
       segmentStartMsRef.current = Date.now();
@@ -354,6 +486,8 @@ export default function RecordTab({
     setElapsedSeconds(0);
     setLiveDistanceMeters(0);
     setGpsPoints([]);
+    resetSplitAndAutoPauseRefs();
+    liveDistanceMetersRef.current = 0;
     await onSaved();
   };
 
@@ -600,6 +734,38 @@ export default function RecordTab({
               </p>
             </div>
           </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setAutoPauseEnabled((prev) => !prev)}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                autoPauseEnabled
+                  ? 'bg-orange-500/10 border-orange-500/40 text-orange-600 dark:text-orange-400'
+                  : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-500'
+              }`}
+            >
+              Auto-Pause: {autoPauseEnabled ? 'ON' : 'OFF'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setKmAlertsEnabled((prev) => !prev)}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                kmAlertsEnabled
+                  ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-500'
+              }`}
+            >
+              1 km Alerts: {kmAlertsEnabled ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          {isAutoPaused && (
+            <div className="text-center text-[11px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl py-1.5">
+              Auto-paused while stationary — move to resume
+            </div>
+          )}
 
           <GpsRoutePreview points={gpsPoints} />
 
