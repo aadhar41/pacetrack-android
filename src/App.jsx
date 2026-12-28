@@ -3,6 +3,8 @@ import HomeDashboard from './components/HomeDashboard';
 import ActivityLogTab from './components/ActivityLogTab';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
+import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import {
   Home,
