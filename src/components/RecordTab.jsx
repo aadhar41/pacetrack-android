@@ -33,6 +33,7 @@ import {
   formatDuration,
   formatPace,
 } from '../domain/metrics';
+import { estimateActivityMetrics } from '../utils/activityEstimates';
 import { GpsRoutePreview } from './Visuals';
 import {
   DurationPickerModal,
@@ -50,6 +51,17 @@ function normalizePhotos(act) {
   if (Array.isArray(act.photos) && act.photos.length > 0) return act.photos;
   if (act.photoDataUrl) return [act.photoDataUrl];
   return [];
+}
+
+function resolveMetricOverride(value, wasManuallyEdited, estimate) {
+  const parsedValue = Number(value);
+  const hasManualValue =
+    wasManuallyEdited && value.trim() !== '' && Number.isFinite(parsedValue);
+
+  return {
+    value: hasManualValue ? Math.max(0, Math.round(parsedValue)) : estimate,
+    source: hasManualValue ? 'manual' : 'estimated',
+  };
 }
 
 export default function RecordTab({
@@ -98,7 +110,9 @@ export default function RecordTab({
   const [manualSteps, setManualSteps] = useState('');
   const [stepsSource, setStepsSource] = useState('manual');
   const [manualElevation, setManualElevation] = useState('');
+  const [elevationManuallyEdited, setElevationManuallyEdited] = useState(false);
   const [manualCalories, setManualCalories] = useState('');
+  const [caloriesManuallyEdited, setCaloriesManuallyEdited] = useState(false);
   const [physioFocus, setPhysioFocus] = useState('');
   const [physioExercises, setPhysioExercises] = useState('');
   const [swimPoolLength, setSwimPoolLength] = useState('25');
@@ -110,6 +124,18 @@ export default function RecordTab({
   const [hikeDifficulty, setHikeDifficulty] = useState('Moderate');
 
   const [activePicker, setActivePicker] = useState(null);
+
+  const estimateForActivity = (type, distance, duration, routePoints = gpsPoints) =>
+    estimateActivityMetrics({
+      type,
+      distanceMeters: Number(distance) || 0,
+      durationSeconds: Number(duration) || 0,
+      hikingDifficulty: hikeDifficulty,
+      stairFloors: Number(stairFloors) || 0,
+      gpsAltitudesMeters: routePoints
+        .map((point) => point.altitude)
+        .filter((altitude) => Number.isFinite(altitude)),
+    });
 
   useEffect(() => {
     return () => {
@@ -164,17 +190,19 @@ export default function RecordTab({
         ? String(editingActivity.steps)
         : ''
     );
-    setManualElevation(
+    const hasManualElevation =
       editingActivity.elevationGainMeters !== null &&
-        editingActivity.elevationGainMeters !== undefined
-        ? String(editingActivity.elevationGainMeters)
-        : ''
-    );
-    setManualCalories(
-      editingActivity.calories !== null && editingActivity.calories !== undefined
-        ? String(editingActivity.calories)
-        : ''
-    );
+      editingActivity.elevationGainMeters !== undefined &&
+      editingActivity.elevationSource !== 'estimated';
+    setManualElevation(hasManualElevation ? String(editingActivity.elevationGainMeters) : '');
+    setElevationManuallyEdited(hasManualElevation);
+
+    const hasManualCalories =
+      editingActivity.calories !== null &&
+      editingActivity.calories !== undefined &&
+      editingActivity.caloriesSource !== 'estimated';
+    setManualCalories(hasManualCalories ? String(editingActivity.calories) : '');
+    setCaloriesManuallyEdited(hasManualCalories);
 
     const d = editingActivity.details || {};
     setPhysioFocus(d.focus || '');
@@ -435,6 +463,17 @@ export default function RecordTab({
 
     const roundedMeters = Math.round(liveDistanceMeters);
     const derived = computeDerivedMetrics(roundedMeters, finalSeconds);
+    const estimates = estimateForActivity(selectedType, roundedMeters, finalSeconds, gpsPoints);
+    const elevation = resolveMetricOverride(
+      manualElevation,
+      elevationManuallyEdited,
+      estimates.elevationGainMeters
+    );
+    const calories = resolveMetricOverride(
+      manualCalories,
+      caloriesManuallyEdited,
+      estimates.caloriesKcal
+    );
     const uuid = crypto.randomUUID();
 
     await db.transaction('rw', db.activities, db.gpsPoints, async () => {
@@ -457,8 +496,10 @@ export default function RecordTab({
           durationSeconds: finalSeconds,
         }),
         stepsSource: 'estimated',
-        elevationGainMeters: null,
-        calories: null,
+        elevationGainMeters: elevation.value,
+        elevationSource: elevation.source,
+        calories: calories.value,
+        caloriesSource: calories.source,
         tags: activityTags,
         tag: activityTags[0] || null,
         perceivedEffort,
@@ -540,7 +581,9 @@ export default function RecordTab({
     setPrivateNotes('');
     setManualSteps('');
     setManualElevation('');
+    setElevationManuallyEdited(false);
     setManualCalories('');
+    setCaloriesManuallyEdited(false);
     setPhysioFocus('');
     setPhysioExercises('');
     setSwimLaps('');
@@ -564,6 +607,21 @@ export default function RecordTab({
 
     const derived = computeDerivedMetrics(finalDistanceMeters, durationSeconds);
     const finalPace = paceOverrideSec !== null ? paceOverrideSec : derived.paceSecondsPerKm;
+    const estimates = estimateForActivity(
+      selectedType,
+      finalDistanceMeters,
+      durationSeconds
+    );
+    const elevation = resolveMetricOverride(
+      manualElevation,
+      elevationManuallyEdited,
+      estimates.elevationGainMeters
+    );
+    const calories = resolveMetricOverride(
+      manualCalories,
+      caloriesManuallyEdited,
+      estimates.caloriesKcal
+    );
 
     const details = editingActivity?.details ? { ...editingActivity.details } : {};
     if (selectedType === 'physiotherapy') {
@@ -593,8 +651,10 @@ export default function RecordTab({
       speedKmh: derived.speedKmh,
       steps: manualSteps !== '' ? parseInt(manualSteps, 10) : null,
       stepsSource: manualSteps !== '' ? stepsSource : null,
-      elevationGainMeters: manualElevation !== '' ? Math.round(Number(manualElevation)) : null,
-      calories: manualCalories !== '' ? Math.round(Number(manualCalories)) : null,
+      elevationGainMeters: elevation.value,
+      elevationSource: elevation.source,
+      calories: calories.value,
+      caloriesSource: calories.source,
       tags: activityTags,
       tag: activityTags[0] || null,
       perceivedEffort,
@@ -635,6 +695,15 @@ export default function RecordTab({
 
   const canSaveManual =
     durationSeconds > 0 && (selectedType !== 'swimming' || Number(swimLaps) > 0);
+
+  const manualDistanceForEstimate =
+    selectedType === 'swimming'
+      ? Number(swimLaps || 0) * Number(swimPoolLength || 25)
+      : distanceMeters;
+  const manualEstimates =
+    recordMode === 'live'
+      ? null
+      : estimateForActivity(selectedType, manualDistanceForEstimate, durationSeconds);
 
   const cardClass =
     'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl';
@@ -1121,29 +1190,38 @@ export default function RecordTab({
             {(() => {
               const est = estimateStepsFromActivity({
                 type: selectedType,
-                distanceMeters:
-                  selectedType === 'swimming'
-                    ? Number(swimLaps || 0) * Number(swimPoolLength || 25)
-                    : distanceMeters,
+                distanceMeters: manualDistanceForEstimate,
                 durationSeconds,
               });
-              if (!est) return null;
+              if (!manualEstimates) return null;
               return (
-                <div className="flex items-center justify-between bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs">
+                <div className="flex items-center justify-between gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs">
                   <span className="text-zinc-600 dark:text-zinc-300">
-                    Stride estimate: <strong>~{est.toLocaleString()} steps</strong> (
-                    {computeCadenceSpm(est, durationSeconds) || 0} spm)
+                    {est > 0 ? (
+                      <>
+                        Stride estimate: <strong>~{est.toLocaleString()} steps</strong> (
+                        {computeCadenceSpm(est, durationSeconds) || 0} spm)
+                      </>
+                    ) : (
+                      'Stride estimate unavailable'
+                    )}
+                    <span className="block mt-1 text-[10px]">
+                      Auto: ~{manualEstimates.elevationGainMeters} m elevation · ~
+                      {manualEstimates.caloriesKcal} kcal at 105 kg
+                    </span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManualSteps(String(est));
-                      setStepsSource('estimated');
-                    }}
-                    className="px-2.5 py-1 rounded-full bg-emerald-500 text-zinc-950 font-bold text-[11px]"
-                  >
-                    Apply
-                  </button>
+                  {est > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualSteps(String(est));
+                        setStepsSource('estimated');
+                      }}
+                      className="px-2.5 py-1 rounded-full bg-emerald-500 text-zinc-950 font-bold text-[11px]"
+                    >
+                      Apply
+                    </button>
+                  )}
                 </div>
               );
             })()}
@@ -1160,22 +1238,66 @@ export default function RecordTab({
                 }}
                 className={`${cardClass} px-3 py-2.5 text-xs`}
               />
-              <input
-                type="number"
-                min="0"
-                placeholder="Elev (m)"
-                value={manualElevation}
-                onChange={(e) => setManualElevation(e.target.value)}
-                className={`${cardClass} px-3 py-2.5 text-xs`}
-              />
-              <input
-                type="number"
-                min="0"
-                placeholder="Calories"
-                value={manualCalories}
-                onChange={(e) => setManualCalories(e.target.value)}
-                className={`${cardClass} px-3 py-2.5 text-xs`}
-              />
+              <div className="space-y-1">
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Elev (m)"
+                  aria-label="Elevation gain in meters"
+                  value={
+                    elevationManuallyEdited
+                      ? manualElevation
+                      : String(manualEstimates?.elevationGainMeters ?? 0)
+                  }
+                  onChange={(e) => {
+                    setManualElevation(e.target.value);
+                    setElevationManuallyEdited(true);
+                  }}
+                  className={`${cardClass} px-3 py-2.5 text-xs`}
+                />
+                {elevationManuallyEdited && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualElevation('');
+                      setElevationManuallyEdited(false);
+                    }}
+                    className="text-[10px] text-emerald-600 dark:text-emerald-400 text-left"
+                  >
+                    Use auto estimate
+                  </button>
+                )}
+              </div>
+              <div className="space-y-1">
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Calories"
+                  aria-label="Calories in kilocalories"
+                  value={
+                    caloriesManuallyEdited
+                      ? manualCalories
+                      : String(manualEstimates?.caloriesKcal ?? 0)
+                  }
+                  onChange={(e) => {
+                    setManualCalories(e.target.value);
+                    setCaloriesManuallyEdited(true);
+                  }}
+                  className={`${cardClass} px-3 py-2.5 text-xs`}
+                />
+                {caloriesManuallyEdited && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualCalories('');
+                      setCaloriesManuallyEdited(false);
+                    }}
+                    className="text-[10px] text-emerald-600 dark:text-emerald-400 text-left"
+                  >
+                    Use auto estimate
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 

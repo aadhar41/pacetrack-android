@@ -202,30 +202,11 @@ export default function App() {
       const fileName = `pacetrack-backup-${new Date().toISOString().split('T')[0]}.json`;
 
       if (Capacitor.isNativePlatform()) {
-        // 1. Save a persistent copy in Documents folder
-        try {
-          await Filesystem.writeFile({
-            path: fileName,
-            data: payload,
-            directory: Directory.Documents,
-            encoding: Encoding.UTF8,
-            recursive: true,
-          });
-        } catch (_) {
-          // Documents may require scoped storage fallback; proceed with Cache + Share
-        }
-
-        // 2. Write to Cache and open native Android Share/Save sheet
-        await Filesystem.writeFile({
+        const { uri } = await Filesystem.writeFile({
           path: fileName,
           data: payload,
           directory: Directory.Cache,
           encoding: Encoding.UTF8,
-        });
-
-        const { uri } = await Filesystem.getUri({
-          path: fileName,
-          directory: Directory.Cache,
         });
 
         await Share.share({
@@ -265,7 +246,17 @@ export default function App() {
     setImportStatus('Reading backup file...');
 
     try {
-      const rawText = await file.text();
+      const rawText = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error || new Error('Unable to read the selected file.'));
+        reader.readAsText(file);
+      });
+
+      if (typeof rawText !== 'string') {
+        throw new Error('The selected backup could not be read as text.');
+      }
+
       const cleanText = rawText.replace(/^\uFEFF/, '').trim();
       const parsed = JSON.parse(cleanText);
       const incomingActivities = Array.isArray(parsed) ? parsed : parsed.activities;

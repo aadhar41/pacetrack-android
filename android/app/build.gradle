@@ -1,5 +1,13 @@
 apply plugin: 'com.android.application'
 
+def releaseSigningValues = [
+    'ANDROID_KEYSTORE_PATH': System.getenv('ANDROID_KEYSTORE_PATH'),
+    'ANDROID_KEYSTORE_PASSWORD': System.getenv('ANDROID_KEYSTORE_PASSWORD'),
+    'ANDROID_KEY_ALIAS': System.getenv('ANDROID_KEY_ALIAS'),
+    'ANDROID_KEY_PASSWORD': System.getenv('ANDROID_KEY_PASSWORD'),
+]
+def hasReleaseSigning = releaseSigningValues.values().every { it?.trim() }
+
 android {
     namespace = "com.aadhargaur.pacetrack"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -16,8 +24,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseSigningValues['ANDROID_KEYSTORE_PATH'])
+                storePassword releaseSigningValues['ANDROID_KEYSTORE_PASSWORD']
+                keyAlias releaseSigningValues['ANDROID_KEY_ALIAS']
+                keyPassword releaseSigningValues['ANDROID_KEY_PASSWORD']
+            }
+        }
+    }
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
