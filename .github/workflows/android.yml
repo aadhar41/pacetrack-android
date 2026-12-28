@@ -36,7 +36,7 @@ jobs:
 
       - name: Install dependencies & build web bundle
         run: |
-          npm install --legacy-peer-deps
+          npm ci --legacy-peer-deps || npm install --legacy-peer-deps
           npm run build
           npx cap sync android
 
@@ -64,21 +64,45 @@ jobs:
             exit 1
           fi
           KEYSTORE_PATH="$RUNNER_TEMP/pacetrack-release.keystore"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::Decoded keystore is empty. Check ANDROID_KEYSTORE_BASE64."
+            exit 1
+          fi
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
 
       - name: Build signed Android Release APK
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ env.ANDROID_KEYSTORE_PATH }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease \
             -PversionCode=${{ steps.meta.outputs.version_code }} \
-            -PversionName=${{ steps.meta.outputs.version_name }}
+            -PversionName=${{ steps.meta.outputs.version_name }} \
+            -PANDROID_KEYSTORE_PATH="${ANDROID_KEYSTORE_PATH}" \
+            -PANDROID_KEYSTORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD}" \
+            -PANDROID_KEY_ALIAS="${ANDROID_KEY_ALIAS}" \
+            -PANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD}"
 
-      - name: Rename APK with version
+      - name: Verify & rename APK with version
         run: |
           mkdir -p release-assets
-          cp android/app/build/outputs/apk/release/app-release.apk "release-assets/${{ steps.meta.outputs.apk_name }}"
+          OUT_DIR="android/app/build/outputs/apk/release"
+          echo "Release outputs:"
+          ls -la "$OUT_DIR"
+
+          APK_SRC="$OUT_DIR/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "::error::Signed APK not found at $APK_SRC. Verify android/app/build.gradle binds signingConfigs.release to buildTypes.release."
+            exit 1
+          fi
+
+          keytool -printcert -jarfile "$APK_SRC" | grep -iE "SHA256|Owner|Issuer" || true
+          cp "$APK_SRC" "release-assets/${{ steps.meta.outputs.apk_name }}"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
