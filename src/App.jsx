@@ -30,6 +30,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { db, ACTIVITY_TYPES } from './db/database';
+import { deleteActivityWithRoute } from './db/activityActions';
 import { formatDuration, formatPace } from './domain/metrics';
 import {
   buildLast7DaysSeries,
@@ -156,11 +157,18 @@ export default function App() {
   };
 
   const deleteActivity = async (activity) => {
-    await db.transaction('rw', db.activities, db.gpsPoints, async () => {
-      await db.activities.delete(activity.id);
-      await db.gpsPoints.where('activityUuid').equals(activity.uuid).delete();
-    });
+    await deleteActivityWithRoute(activity);
     if (selectedActivity?.id === activity.id) {
+      setSelectedActivity(null);
+    }
+    await loadData();
+  };
+
+  const bulkDeleteActivities = async (activitiesToDelete = []) => {
+    if (
+      selectedActivity &&
+      activitiesToDelete.some((activity) => activity.id === selectedActivity.id)
+    ) {
       setSelectedActivity(null);
     }
     await loadData();
@@ -403,7 +411,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 p-4 pb-36 overflow-y-auto space-y-5">
+      <main className="pacetrack-scroll-page flex-1 pt-4 overflow-y-auto space-y-5">
         {activeTab === 'home' && (
           <HomeDashboard
             activities={activities}
@@ -415,7 +423,7 @@ export default function App() {
               setActiveTab('record');
             }}
             onEditActivity={(act) => startEditingActivity(act)}
-            onDeleteActivity={(act) => deleteActivity(act.id)}
+            onDeleteActivity={deleteActivity}
             onViewHistory={() => setActiveTab('log')}
           />
         )}
@@ -426,7 +434,9 @@ export default function App() {
             activities={activities}
             gear={gearList}
             onEditActivity={(act) => startEditingActivity(act)}
-            onDeleteActivity={(act) => deleteActivity(act.id)}
+            onDeleteActivity={deleteActivity}
+            onBulkDelete={bulkDeleteActivities}
+            onOpenActivity={openActivityDetail}
           />
         )}
 
@@ -567,7 +577,12 @@ export default function App() {
         gpsPoints={selectedActivityPoints}
         onClose={() => setSelectedActivity(null)}
         onEdit={startEditingActivity}
-        onDelete={deleteActivity}
+        gearList={gearList}
+        activities={activities}
+        onDeleted={async () => {
+          setSelectedActivity(null);
+          await loadData();
+        }}
       />
 
       {/* Bottom 5-Tab Bar */}

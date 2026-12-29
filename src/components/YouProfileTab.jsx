@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   BarChart2,
   Activity,
@@ -18,7 +18,7 @@ import {
   Sparkles,
   Check,
 } from 'lucide-react';
-import { ACTIVITY_TYPES } from '../db/database';
+import { ACTIVITY_TYPES, db } from '../db/database';
 import StravaInsights from './StravaInsights';
 import { formatDuration, formatPace } from '../domain/metrics';
 import { buildLast7DaysSeries, buildDistanceTrendSeries } from '../domain/analytics';
@@ -39,6 +39,7 @@ export default function YouProfileTab({
   const [subTab, setSubTab] = useState('progress');
   const [newGearName, setNewGearName] = useState('');
   const [isEditingBio, setIsEditingBio] = useState(false);
+  const [gpsRoutesCount, setGpsRoutesCount] = useState(0);
 
   const [profile, setProfile] = useState(() => {
     try {
@@ -114,7 +115,9 @@ export default function YouProfileTab({
     const list = Array.isArray(a.photos) && a.photos.length > 0 ? a.photos : a.photoDataUrl ? [a.photoDataUrl] : [];
     return list.map((src, idx) => ({ activity: a, src, key: `${a.id}_${idx}` }));
   });
-  const gpsRoutesCount = activities.filter((a) => a.source === 'gps').length;
+  useEffect(() => {
+    db.routes?.count().then(setGpsRoutesCount).catch(() => setGpsRoutesCount(0));
+  }, [activities]);
 
   const activeDaysThisMonth = new Set(
     activities
@@ -198,7 +201,7 @@ export default function YouProfileTab({
             rows="2"
             value={profile.bio}
             onChange={(e) => saveProfile({ ...profile, bio: e.target.value })}
-            className={`w-full ${subBoxClass} p-2.5 text-xs`}
+            className={`pacetrack-bio-textarea w-full ${subBoxClass} p-2.5 text-xs`}
           />
         ) : (
           <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">{profile.bio}</p>

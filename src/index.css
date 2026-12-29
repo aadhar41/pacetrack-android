@@ -1,6 +1,19 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 :root {
   --bg-page: #f4f4f5;
   --bg-card: #ffffff;
@@ -36,3 +49,52 @@
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+.pacetrack-scroll-page {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  padding-inline: 16px;
+  padding-bottom: calc(104px + env(safe-area-inset-bottom, 24px));
+}
+
+.pacetrack-modal-sheet {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 24px));
+}
+
+.pacetrack-bio-textarea {
+  resize: none;
+}
+
+.pacetrack-tag-pill {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pacetrack-metric-value {
+  white-space: nowrap;
+}
+
+.muscle-map-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  padding-top: max(36px, env(safe-area-inset-top, 36px));
+  padding-bottom: max(48px, env(safe-area-inset-bottom, 48px));
+}
+
+.metrics-input-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.metrics-input-row input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}

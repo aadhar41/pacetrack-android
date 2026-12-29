@@ -34,6 +34,8 @@ import {
   formatPace,
 } from '../domain/metrics';
 import { estimateActivityMetrics } from '../utils/activityEstimates';
+import { createMilestoneTracker } from '../utils/kmMilestoneAlert';
+import { saveCompletedWalkRoute } from '../utils/routeStorage';
 import { GpsRoutePreview } from './Visuals';
 import {
   DurationPickerModal,
@@ -82,6 +84,10 @@ export default function RecordTab({
   const [gpsPoints, setGpsPoints] = useState([]);
   const [gpsError, setGpsError] = useState('');
   const [currentAccuracy, setCurrentAccuracy] = useState(null);
+  const [milestoneAlert, setMilestoneAlert] = useState('');
+  const [completedWalk, setCompletedWalk] = useState(null);
+  const [saveRouteEnabled, setSaveRouteEnabled] = useState(true);
+  const [routeSaveError, setRouteSaveError] = useState('');
 
   const watcherIdRef = useRef(null);
   const timerRef = useRef(null);
@@ -227,6 +233,7 @@ export default function RecordTab({
 
   // Mutable refs so GPS callbacks don't trigger extra re-renders or stale closures
   const lastSplitKmRef = useRef(0);
+  const milestoneTrackerRef = useRef(createMilestoneTracker({ onAlert: ({ message }) => setMilestoneAlert(message) }));
   const lowSpeedSinceRef = useRef(null);
   const trackingStatusRef = useRef(trackingStatus);
   const elapsedSecondsRef = useRef(elapsedSeconds);
@@ -291,6 +298,7 @@ export default function RecordTab({
 
   const resetSplitAndAutoPauseRefs = () => {
     lastSplitKmRef.current = 0;
+    milestoneTrackerRef.current.reset();
     lowSpeedSinceRef.current = null;
     setIsAutoPaused(false);
   };
@@ -357,17 +365,12 @@ export default function RecordTab({
 
         // 1 km Split Haptic + Voice Alert
         if (kmAlertsEnabledRef.current) {
-          const currentKm = Math.floor(nextDistance / 1000);
-          if (currentKm > lastSplitKmRef.current) {
-            lastSplitKmRef.current = currentKm;
-            const derived = computeDerivedMetrics(nextDistance, elapsedSecondsRef.current);
-            const paceText = derived.paceSecondsPerKm
-              ? formatPace(derived.paceSecondsPerKm).replace('/km', 'per kilometer')
-              : 'unavailable';
-            speakAndVibrate(
-              `Kilometer ${currentKm} completed. Average pace ${paceText}.`
-            );
-          }
+          const derived = computeDerivedMetrics(nextDistance, elapsedSecondsRef.current);
+          milestoneTrackerRef.current.update({
+            distanceMeters: nextDistance,
+            elapsedSeconds: elapsedSecondsRef.current,
+            paceSecondsPerKm: derived.paceSecondsPerKm,
+          });
         }
       }
 
@@ -529,7 +532,13 @@ export default function RecordTab({
     setGpsPoints([]);
     resetSplitAndAutoPauseRefs();
     liveDistanceMetersRef.current = 0;
-    await onSaved();
+    setCompletedWalk({
+      activityUuid: uuid,
+      title: title.trim() || `${ACTIVITY_TYPES[selectedType]?.label} Session`,
+      points: gpsPoints.map((point) => ({ ...point })),
+      distanceMeters: roundedMeters,
+      durationSeconds: finalSeconds,
+    });
   };
 
   const compressImageFile = (file) =>
@@ -709,7 +718,7 @@ export default function RecordTab({
     'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl';
 
   return (
-    <div className="space-y-4">
+    <div className="pacetrack-scroll-page record-tab-scroll h-full overflow-y-auto space-y-4">
       {editingActivity ? (
         <div className="flex items-center justify-between bg-orange-500/15 border border-orange-500/40 rounded-xl px-3.5 py-2.5">
           <div>
@@ -754,7 +763,31 @@ export default function RecordTab({
         </div>
       )}
 
-      {recordMode === 'live' && ACTIVITY_TYPES[selectedType].supportsGps && !editingActivity ? (
+      {completedWalk ? (
+        <div className={`${cardClass} rounded-2xl p-5 text-center space-y-4`}>
+          <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto" />
+          <h2 className="text-xl font-extrabold">Walk complete</h2>
+          <p className="text-sm text-zinc-500">{(completedWalk.distanceMeters / 1000).toFixed(2)} km • {formatDuration(completedWalk.durationSeconds)}</p>
+          {completedWalk.points.length >= 2 ? (
+            <label className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 p-3 text-left">
+              <span><b className="text-sm">Save Route</b><span className="block text-[11px] text-zinc-500">Store this GPS track in Saved GPS Routes</span></span>
+              <input type="checkbox" checked={saveRouteEnabled} onChange={(e) => setSaveRouteEnabled(e.target.checked)} className="w-5 h-5 accent-orange-500" />
+            </label>
+          ) : <p className="text-xs text-zinc-500">A route needs at least two GPS points.</p>}
+          {routeSaveError && <p className="text-xs text-red-500">{routeSaveError}</p>}
+          <button type="button" onClick={async () => {
+            setRouteSaveError('');
+            try {
+              if (saveRouteEnabled && completedWalk.points.length >= 2) await saveCompletedWalkRoute(completedWalk);
+              setCompletedWalk(null);
+              await onSaved();
+            } catch (error) {
+              setRouteSaveError(error?.message || 'Could not save route');
+            }
+          }} className="w-full py-3 rounded-full bg-orange-500 text-white font-bold text-sm">{saveRouteEnabled && completedWalk.points.length >= 2 ? 'Save Route & Finish' : 'Finish'}</button>
+          <button type="button" onClick={async () => { setCompletedWalk(null); await onSaved(); }} className="text-xs font-bold text-zinc-500">Skip route & finish</button>
+        </div>
+      ) : recordMode === 'live' && ACTIVITY_TYPES[selectedType].supportsGps && !editingActivity ? (
         <div className={`${cardClass} rounded-2xl p-5 text-center space-y-5`}>
           {gpsError && (
             <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-500 dark:text-red-300">
@@ -835,6 +868,7 @@ export default function RecordTab({
               Auto-paused while stationary — move to resume
             </div>
           )}
+          {milestoneAlert && <div className="text-center text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 rounded-xl py-1.5">{milestoneAlert}</div>}
 
           <GpsRoutePreview points={gpsPoints} />
 
@@ -1196,7 +1230,7 @@ export default function RecordTab({
               if (!manualEstimates) return null;
               return (
                 <div className="flex items-center justify-between gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs">
-                  <span className="text-zinc-600 dark:text-zinc-300">
+                  <span className="min-w-0 flex-[1_1_auto] break-words text-zinc-600 dark:text-zinc-300">
                     {est > 0 ? (
                       <>
                         Stride estimate: <strong>~{est.toLocaleString()} steps</strong> (
@@ -1217,7 +1251,7 @@ export default function RecordTab({
                         setManualSteps(String(est));
                         setStepsSource('estimated');
                       }}
-                      className="px-2.5 py-1 rounded-full bg-emerald-500 text-zinc-950 font-bold text-[11px]"
+                      className="shrink-0 px-2.5 py-1 rounded-full bg-emerald-500 text-zinc-950 font-bold text-[11px]"
                     >
                       Apply
                     </button>
@@ -1226,7 +1260,7 @@ export default function RecordTab({
               );
             })()}
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="metrics-input-row">
               <input
                 type="number"
                 min="0"
@@ -1236,7 +1270,7 @@ export default function RecordTab({
                   setManualSteps(e.target.value);
                   setStepsSource('manual');
                 }}
-                className={`${cardClass} px-3 py-2.5 text-xs`}
+                className={`${cardClass} w-full min-w-0 max-w-full px-3 py-2.5 text-xs`}
               />
               <div className="space-y-1">
                 <input
@@ -1253,7 +1287,7 @@ export default function RecordTab({
                     setManualElevation(e.target.value);
                     setElevationManuallyEdited(true);
                   }}
-                  className={`${cardClass} px-3 py-2.5 text-xs`}
+                  className={`${cardClass} w-full min-w-0 max-w-full px-3 py-2.5 text-xs`}
                 />
                 {elevationManuallyEdited && (
                   <button
@@ -1283,7 +1317,7 @@ export default function RecordTab({
                     setManualCalories(e.target.value);
                     setCaloriesManuallyEdited(true);
                   }}
-                  className={`${cardClass} px-3 py-2.5 text-xs`}
+                  className={`${cardClass} w-full min-w-0 max-w-full px-3 py-2.5 text-xs`}
                 />
                 {caloriesManuallyEdited && (
                   <button

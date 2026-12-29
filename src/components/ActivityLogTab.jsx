@@ -15,7 +15,7 @@ import {
   Rows3,
   CalendarDays,
 } from 'lucide-react';
-import { ACTIVITY_TYPES } from '../db/database';
+import { ACTIVITY_TYPES, db } from '../db/database';
 import { formatDuration, formatPace } from '../domain/metrics';
 
 function getMonthKey(dateStr) {
@@ -66,6 +66,8 @@ export default function ActivityLogTab({
   gear = [],
   onEditActivity,
   onDeleteActivity,
+  onBulkDelete,
+  onOpenActivity,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -84,6 +86,9 @@ export default function ActivityLogTab({
   const [showAllInMonth, setShowAllInMonth] = useState({});
   const [calendarMonth, setCalendarMonth] = useState(latestMonthKey);
   const [selectedDate, setSelectedDate] = useState(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Debounce search input (200ms)
   useEffect(() => {
@@ -92,6 +97,14 @@ export default function ActivityLogTab({
     }, 200);
     return () => clearTimeout(timer);
   }, [searchQuery]);
+
+  useEffect(() => {
+    const validIds = new Set(activities.map((activity) => activity.id));
+    setSelectedIds((previous) => {
+      const next = new Set([...previous].filter((id) => validIds.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [activities]);
 
   const gearMap = useMemo(() => {
     const map = {};
@@ -179,6 +192,54 @@ export default function ActivityLogTab({
 
   const isSearching = debouncedQuery.length > 0;
 
+  const toggleSelection = (id) => {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllFiltered = () => {
+    const filteredIds = filteredActivities.map((activity) => activity.id);
+    const allSelected = filteredIds.every((id) => selectedIds.has(id));
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      filteredIds.forEach((id) => {
+        if (allSelected) next.delete(id);
+        else next.add(id);
+      });
+      return next;
+    });
+  };
+
+  const handleBulkDelete = async () => {
+    const selectedActivities = activities.filter((activity) => selectedIds.has(activity.id));
+    if (
+      selectedActivities.length === 0 ||
+      !window.confirm(`Delete ${selectedActivities.length} selected workout(s)?`)
+    ) {
+      return;
+    }
+    setIsDeleting(true);
+    try {
+      const ids = selectedActivities.map((a) => a.id).filter((id) => id !== undefined);
+      const uuids = selectedActivities.map((a) => a.uuid).filter(Boolean);
+      await db.transaction('rw', db.activities, db.gpsPoints, async () => {
+        await db.activities.bulkDelete(ids);
+        if (uuids.length) await db.gpsPoints.where('activityUuid').anyOf(uuids).delete();
+      });
+      await onBulkDelete?.(selectedActivities);
+      setSelectedIds(new Set());
+      setSelectionMode(false);
+    } catch (error) {
+      console.error('Bulk delete failed', error);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const renderActivityRow = (act, forceDetailed = false) => {
     const meta = ACTIVITY_TYPES[act.type] || { label: act.type };
     const tags =
@@ -192,8 +253,17 @@ export default function ActivityLogTab({
     const showDetails = forceDetailed || viewMode === 'detailed';
 
     return (
-      <div key={act.id || act.uuid} className="px-4 py-3 space-y-1.5">
+      <div key={act.id || act.uuid} onClick={() => selectionMode ? toggleSelection(act.id) : onOpenActivity?.(act)} className="px-4 py-3 space-y-1.5 cursor-pointer">
         <div className="flex items-start justify-between gap-2">
+          {selectionMode && (
+            <input
+              type="checkbox"
+              checked={selectedIds.has(act.id)}
+              onChange={() => toggleSelection(act.id)}
+              className="mt-1 h-4 w-4 accent-orange-500 shrink-0"
+              aria-label={`Select ${act.title || meta.label}`}
+            />
+          )}
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-sm font-bold truncate">{act.title}</span>
@@ -335,6 +405,40 @@ export default function ActivityLogTab({
           </select>
         )}
       </div>
+
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          disabled={activities.length === 0}
+          onClick={() => {
+            setSelectionMode((current) => !current);
+            setSelectedIds(new Set());
+          }}
+          className="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-bold"
+        >
+          {selectionMode ? 'Cancel' : 'Select'}
+        </button>
+        {selectionMode && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleSelectAllFiltered}
+              className="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-bold"
+            >
+              {filteredActivities.every((activity) => selectedIds.has(activity.id))
+                ? 'Clear all'
+                : 'Select all'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {selectionMode && (
+        <div className="fixed left-3 right-3 max-w-md mx-auto z-40 rounded-2xl bg-zinc-900 text-white shadow-xl px-4 py-3 flex items-center justify-between" style={{ bottom: 'calc(76px + env(safe-area-inset-bottom, 16px))' }}>
+          <span className="text-xs font-bold">{selectedIds.size} selected</span>
+          <button type="button" disabled={selectedIds.size === 0 || isDeleting} onClick={handleBulkDelete} className="px-4 py-2 rounded-xl bg-red-500 text-white text-xs font-bold disabled:opacity-40">{isDeleting ? 'Deleting…' : 'Delete Selected'}</button>
+        </div>
+      )}
 
       {/* Sport Filter Pills with Counts */}
       <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">

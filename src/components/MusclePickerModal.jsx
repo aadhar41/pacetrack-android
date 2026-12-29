@@ -70,7 +70,7 @@ export default function MusclePickerModal({ selectedMuscles = [], onConfirm, onC
     }`;
 
   return (
-    <div className="fixed inset-0 z-50 bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col max-w-md mx-auto">
+    <div className="muscle-map-modal fixed inset-0 z-50 bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col">
       {/* Header */}
       <div className="px-4 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -228,7 +228,7 @@ export default function MusclePickerModal({ selectedMuscles = [], onConfirm, onC
       </div>
 
       {/* Bottom Action Controls: Flip | Muscles | Clear */}
-      <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-2.5">
+      <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-2 gap-3">
         <button
           type="button"
           onClick={() => setViewSide((s) => (s === 'front' ? 'back' : 'front'))}
@@ -247,7 +247,7 @@ export default function MusclePickerModal({ selectedMuscles = [], onConfirm, onC
           <button
             type="button"
             onClick={() => setPicked([])}
-            className="px-4 py-3 rounded-full bg-zinc-200 dark:bg-zinc-800 text-xs font-bold"
+            className="col-span-2 px-4 py-3 rounded-full bg-zinc-200 dark:bg-zinc-800 text-xs font-bold"
           >
             Clear
           </button>
