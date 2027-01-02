@@ -12,6 +12,7 @@ PaceTrack is an offline-first activity tracker for Android. It supports GPS-base
 - [Features](#features)
 - [Technology used](#technology-used)
 - [How to use PaceTrack](#how-to-use-pacetrack)
+- [Screenshots](#screenshots)
 - [Data and privacy](#data-and-privacy)
 - [Project structure](#project-structure)
 - [Requirements](#requirements)
@@ -121,6 +122,71 @@ GPS requires device location services and permission. If permission is denied or
 - Open **Progress** for per-activity totals.
 - Open **Profile** and tap **Export JSON Activity Backup** to download a backup file.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="public/screenshots/01-home-dashboard.jpg" alt="PaceTrack home dashboard" width="240">
+      <br>
+      <strong>Home dashboard</strong>
+    </td>
+    <td align="center">
+      <img src="public/screenshots/02-home-dashboard-scrolled.jpg" alt="PaceTrack home dashboard with recent activities" width="240">
+      <br>
+      <strong>Home dashboard with recent activities</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="public/screenshots/03-record-options.jpg" alt="PaceTrack record activity options" width="240">
+      <br>
+      <strong>Record activity options</strong>
+    </td>
+    <td align="center">
+      <img src="public/screenshots/04-manual-workout-entry.jpg" alt="PaceTrack manual workout entry form" width="240">
+      <br>
+      <strong>Manual workout entry</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="public/screenshots/05-gps-tracking.jpg" alt="PaceTrack GPS tracking screen" width="240">
+      <br>
+      <strong>GPS tracking</strong>
+    </td>
+    <td align="center">
+      <img src="public/screenshots/06-activity-log.jpg" alt="PaceTrack activity log" width="240">
+      <br>
+      <strong>Activity log</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="public/screenshots/07-progress-dashboard.jpg" alt="PaceTrack progress dashboard" width="240">
+      <br>
+      <strong>Progress dashboard</strong>
+    </td>
+    <td align="center">
+      <img src="public/screenshots/08-profile.jpg" alt="PaceTrack profile and backup export" width="240">
+      <br>
+      <strong>Profile and backup export</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="public/screenshots/09-activity-details.jpg" alt="PaceTrack activity details" width="240">
+      <br>
+      <strong>Activity details</strong>
+    </td>
+    <td align="center">
+      <img src="public/screenshots/10-edit-workout.jpg" alt="PaceTrack edit workout form" width="240">
+      <br>
+      <strong>Edit workout</strong>
+    </td>
+  </tr>
+</table>
+
 ## Data and privacy
 
 Activity records are stored in the app's local IndexedDB database (`PaceTrackDB`). GPS samples include coordinates, altitude when available, accuracy, timestamp, and sequence. The app does not currently implement user accounts, cloud synchronization, or remote backup.
@@ -134,7 +200,8 @@ The JSON backup contains activity records and may contain sensitive location inf
 ├── .github/
 │   └── workflows/android.yml     # Android debug APK build
 ├── android/                      # Native Capacitor Android project
-├── public/                       # Static web assets
+├── public/
+│   └── screenshots/              # Renamed PaceTrack UI screenshots
 ├── src/
 │   ├── db/database.js            # Dexie database and activity types
 │   ├── domain/metrics.js         # Distance, pace, speed, and time helpers
