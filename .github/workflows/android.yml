@@ -105,7 +105,7 @@ jobs:
           cp "$APK_SRC" "release-assets/${{ steps.meta.outputs.apk_name }}"
 
       - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: PaceTrack-${{ steps.meta.outputs.tag_name }}
           path: release-assets/${{ steps.meta.outputs.apk_name }}
