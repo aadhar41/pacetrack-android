@@ -20,7 +20,7 @@
     "@capacitor/geolocation": "^8.2.7",
     "@capacitor/haptics": "^8.0.3",
     "@capacitor/share": "^8.0.4",
-    "@capacitor/status-bar": "^8.0.4",
+    "@capacitor/status-bar": "^9.0.4",
     "dexie": "^4.4.7",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.90.0",
