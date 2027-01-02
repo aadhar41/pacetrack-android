@@ -198,7 +198,10 @@ The JSON backup contains activity records and may contain sensitive location inf
 ```text
 .
 ├── .github/
-│   └── workflows/android.yml     # Android debug APK build
+│   ├── ISSUE_TEMPLATE/           # Bug and feature issue forms
+│   ├── PULL_REQUEST_TEMPLATE.md  # Pull request checklist
+│   ├── dependabot.yml            # npm and Actions dependency updates
+│   └── workflows/android.yml      # Android release APK build
 ├── android/                      # Native Capacitor Android project
 ├── public/
 │   └── screenshots/              # Renamed PaceTrack UI screenshots
@@ -289,6 +292,8 @@ For a code change, describe the issue or feature, keep the change focused, and r
 
 Do not include personal activity data or GPS coordinates in commits, issues, or pull requests.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SUPPORT.md](SUPPORT.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for contribution, support, and community guidance.
+
 ## License
 
-No standalone license file or license declaration was found in the repository. Confirm the maintainer's licensing decision before redistributing this project.
+PaceTrack is licensed under the [MIT License](LICENSE).
