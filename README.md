@@ -2,7 +2,7 @@
 
 PaceTrack is an offline-first activity tracker for Android. It supports GPS-based and manual workout logging, stores activity records locally on the device, and summarizes workout history and progress.
 
-> **Current Android download:** [Download the latest PaceTrack APK](https://github.com/aadhar41/pacetrack-android/releases/latest/download/PaceTrack-v1.0.0.apk)
+> **Current Android download:** [Download the latest PaceTrack APK](https://github.com/aadhar41/pacetrack-android/releases/download/v1.0.31/PaceTrack-v1.0.31.apk)
 >
 > This is a debug APK for testing. The repository is private, so downloading the release requires access to it.
 
